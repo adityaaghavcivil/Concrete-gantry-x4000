@@ -1,0 +1,2798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ConcreteGantry X-4000 | 3DCP Robotic Arm Simulator & G-Code Visualizer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-hud: rgba(15, 23, 42, 0.86);
+      --bg-hud-solid: #0f172a;
+      --border-hud: rgba(148, 163, 184, 0.22);
+      --accent-orange: #f97316;
+      --accent-cyan: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #dce3ec;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #f8fafc;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #viewport-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    canvas#three-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+
+    canvas#three-canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Engineering HUD Glassmorphism Panels */
+    .hud-panel {
+      background: var(--bg-hud);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-hud);
+      box-shadow: 0 10px 30px -5px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* Picture-in-Picture Transparent Frames (WebGL renders underneath via setScissor) */
+    .pip-frame {
+      position: relative;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: transparent;
+      box-shadow: 0 8px 24px rgba(2, 6, 23, 0.4), inset 0 0 0 1px rgba(15, 23, 42, 0.5);
+      overflow: hidden;
+    }
+
+    .pip-header {
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.9) 0%, rgba(15, 23, 42, 0.55) 100%);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .pip-footer {
+      background: linear-gradient(0deg, rgba(15, 23, 42, 0.9) 0%, rgba(15, 23, 42, 0.45) 100%);
+    }
+
+    /* Custom Range Sliders */
+    input[type="range"].tech-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(51, 65, 85, 0.8);
+      height: 5px;
+      border-radius: 999px;
+      outline: none;
+    }
+
+    input[type="range"].tech-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #f97316;
+      border: 2px solid #fff;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(249, 115, 22, 0.65);
+      transition: transform 0.12s ease;
+    }
+
+    input[type="range"].tech-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    /* Status LED Pulse */
+    @keyframes ledPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    .led-active {
+      animation: ledPulse 1.4s infinite ease-in-out;
+    }
+
+    /* Drag-and-Drop Overlay */
+    #drop-overlay {
+      transition: opacity 0.2s ease;
+    }
+
+    /* Custom Scrollbar for G-Code Inspector */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.6);
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Fullscreen Three.js Canvas -->
+  <div id="viewport-container">
+    <canvas id="three-canvas"></canvas>
+  </div>
+
+  <!-- Drag & Drop File Overlay -->
+  <div id="drop-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm pointer-events-none">
+    <div class="border-2 border-dashed border-orange-500 bg-slate-900/95 rounded-2xl p-8 text-center max-w-md shadow-2xl">
+      <div class="w-14 h-14 mx-auto mb-3 rounded-xl bg-orange-500/20 border border-orange-500/40 flex items-center justify-center text-orange-400">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+        </svg>
+      </div>
+      <h3 class="text-lg font-bold text-white tracking-wide">DROP .GCODE OR .NC TOOLPATH</h3>
+      <p class="text-xs text-slate-400 mt-1">Supports G0, G1, G2/G3 arcs, F feedrates &amp; E extrusion commands</p>
+    </div>
+  </div>
+
+  <!-- TOP HEADER BAR (Brand & Quick System Status) -->
+  <header class="fixed top-3 left-1/2 -translate-x-1/2 z-20 hidden lg:flex items-center gap-3 hud-panel rounded-xl px-4 py-2">
+    <div class="flex items-center gap-2.5">
+      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center shadow-inner font-bold text-white text-xs tracking-tighter">
+        X4K
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold tracking-wider text-white uppercase">ConcreteGantry X-4000</span>
+          <span class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">6-AXIS 3DCP</span>
+        </div>
+        <div class="text-[10px] text-slate-400 font-mono-tech">KINEMATICS: KR-240 R3200 ANALYTICAL IK • TCP SWIVEL TROWEL</div>
+      </div>
+    </div>
+    <div class="h-6 w-px bg-slate-700/80 mx-1"></div>
+    <div class="flex items-center gap-2 text-[11px] font-mono-tech">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 led-active"></span>
+      <span class="text-slate-300">SERVO READY</span>
+    </div>
+  </header>
+
+  <!-- TOP-LEFT: PICTURE-IN-PICTURE (PiP) DIAGNOSTIC WINDOWS + 2D TOOLPATH MINI-MAP -->
+  <aside class="fixed top-3 left-3 z-20 flex flex-col gap-2.5 w-[220px] sm:w-[248px]">
+    <!-- PiP 1: Translucent Mixing Chamber Close-Up -->
+    <div id="pip-chamber-box" class="pip-frame rounded-xl h-[132px] sm:h-[146px] flex flex-col justify-between">
+      <div class="pip-header px-2.5 py-1 flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-200">CAM 01 • Mixing Chamber</span>
+        </div>
+        <span id="pip-auger-dir" class="text-[9px] font-mono-tech px-1.5 py-0.2 rounded bg-slate-800/90 text-orange-300 border border-slate-600/50">CW +38 RPM</span>
+      </div>
+      <!-- Crosshair overlay -->
+      <div class="pointer-events-none flex-1 relative flex items-center justify-center">
+        <div class="w-5 h-5 border border-sky-400/30 rounded-full"></div>
+        <div class="absolute w-8 h-px bg-sky-400/25"></div>
+        <div class="absolute h-8 w-px bg-sky-400/25"></div>
+      </div>
+      <div class="pip-footer px-2.5 py-1 flex items-center justify-between text-[10px] font-mono-tech text-slate-300">
+        <span>SLURRY MIX: <strong id="pip-mix-label" class="text-white">PORTLAND GREY</strong></span>
+        <span id="pip-chamber-fill" class="text-sky-300">85%</span>
+      </div>
+    </div>
+
+    <!-- PiP 2: Nozzle Exit Macro Close-Up -->
+    <div id="pip-nozzle-box" class="pip-frame rounded-xl h-[132px] sm:h-[146px] flex flex-col justify-between">
+      <div class="pip-header px-2.5 py-1 flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-orange-400"></span>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-200">CAM 02 • Nozzle Exit</span>
+        </div>
+        <span id="pip-nozzle-yaw" class="text-[9px] font-mono-tech px-1.5 py-0.2 rounded bg-slate-800/90 text-emerald-300 border border-slate-600/50">YAW 0.0°</span>
+      </div>
+      <div class="pip-footer px-2.5 py-1 flex items-center justify-between text-[10px] font-mono-tech text-slate-300">
+        <span>BEAD: <strong class="text-white">40×16 mm</strong></span>
+        <span id="pip-layer-readout" class="text-orange-300">Z: 16.0 mm</span>
+      </div>
+    </div>
+
+    <!-- PiP 3: 2D Toolpath Mini-Map Canvas -->
+    <div class="hud-panel rounded-xl overflow-hidden flex flex-col">
+      <div class="px-2.5 py-1.5 border-b border-slate-700/60 flex items-center justify-between bg-slate-900/60">
+        <div class="flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-200">XY Toolpath Trace</span>
+        </div>
+        <span id="minimap-progress-pct" class="text-[10px] font-mono-tech text-emerald-400 font-semibold">0%</span>
+      </div>
+      <div class="relative w-full h-[126px] sm:h-[138px] bg-slate-950/85">
+        <canvas id="minimap-canvas" class="w-full h-full block"></canvas>
+      </div>
+      <div class="px-2.5 py-1.5 bg-slate-900/80 border-t border-slate-700/60 flex items-center justify-between text-[10px] font-mono-tech">
+        <span class="text-slate-400">DIST</span>
+        <span id="minimap-distance" class="text-slate-100 font-semibold">0.00 / 0.00 m</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- TOP-RIGHT: MATERIAL FEED, PIGMENT VALVES & G-CODE CONTROL PANEL -->
+  <aside class="fixed top-3 right-3 z-20 w-[264px] sm:w-[290px] hud-panel rounded-xl p-3 flex flex-col gap-2.5 max-h-[calc(100vh-118px)] overflow-y-auto">
+    <!-- Section 1: Toolpath Presets & G-Code Upload -->
+    <div>
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Toolpath &amp; G-Code</span>
+        <button id="btn-inspect-gcode" class="text-[10px] font-mono-tech text-sky-400 hover:text-sky-300 underline cursor-pointer">
+          View G-Code
+        </button>
+      </div>
+      <select id="preset-select" class="w-full bg-slate-900/90 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-orange-500 cursor-pointer">
+        <option value="serpentine">01. Serpentine Wall (180° Hairpins)</option>
+        <option value="sinusoidal">02. Sinusoidal Wave Wall</option>
+        <option value="helical">03. Multi-Layer Helical Column</option>
+        <option value="custom" disabled>04. Custom Uploaded G-Code</option>
+      </select>
+
+      <!-- Compact Drag & Drop / File Upload Button -->
+      <label for="gcode-file-input" class="mt-2 flex items-center justify-center gap-2 w-full py-1.5 px-2.5 rounded-lg border border-dashed border-slate-600 hover:border-orange-400 bg-slate-900/50 hover:bg-slate-800/70 text-[11px] text-slate-300 cursor-pointer transition">
+        <svg class="w-3.5 h-3.5 text-orange-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+        </svg>
+        <span id="gcode-filename-label" class="truncate">Drop or Load .gcode / .nc</span>
+        <input id="gcode-file-input" type="file" accept=".gcode,.nc,.txt,.gco" class="hidden" />
+      </label>
+    </div>
+
+    <div class="h-px bg-slate-700/60"></div>
+
+    <!-- Section 2: Material & Admixture Valves -->
+    <div>
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Manifold &amp; Pigment Valves</span>
+        <div class="flex items-center gap-1.5">
+          <span class="text-[9px] font-mono-tech text-slate-400">MIX</span>
+          <span id="swatch-active-mix" class="w-3.5 h-3.5 rounded border border-white/40 shadow-sm" style="background-color: #9aa0a6;"></span>
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        <!-- Main Mortar Feed Toggle -->
+        <button id="toggle-mortar" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/80 transition cursor-pointer">
+          <div class="flex items-center gap-2">
+            <span id="led-mortar" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+            <span class="text-xs font-medium text-slate-100">Main Mortar Feed</span>
+          </div>
+          <span id="state-mortar" class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">OPEN</span>
+        </button>
+
+        <!-- Pigment Valves Grid (Red, Yellow, Blue) -->
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="toggle-pigment-red" class="flex flex-col items-center justify-center py-1.5 px-1 rounded-lg bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/80 transition cursor-pointer">
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span id="led-red" class="w-2 h-2 rounded-full bg-slate-600"></span>
+              <span class="w-2.5 h-2.5 rounded-sm bg-red-500"></span>
+            </div>
+            <span class="text-[10px] font-semibold text-slate-200">Red Fe₂O₃</span>
+            <span id="state-red" class="text-[9px] font-mono-tech text-slate-400">OFF</span>
+          </button>
+
+          <button id="toggle-pigment-yellow" class="flex flex-col items-center justify-center py-1.5 px-1 rounded-lg bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/80 transition cursor-pointer">
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span id="led-yellow" class="w-2 h-2 rounded-full bg-slate-600"></span>
+              <span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span>
+            </div>
+            <span class="text-[10px] font-semibold text-slate-200">Yellow Ochre</span>
+            <span id="state-yellow" class="text-[9px] font-mono-tech text-slate-400">OFF</span>
+          </button>
+
+          <button id="toggle-pigment-blue" class="flex flex-col items-center justify-center py-1.5 px-1 rounded-lg bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/80 transition cursor-pointer">
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span id="led-blue" class="w-2 h-2 rounded-full bg-slate-600"></span>
+              <span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span>
+            </div>
+            <span class="text-[10px] font-semibold text-slate-200">Cobalt Blue</span>
+            <span id="state-blue" class="text-[9px] font-mono-tech text-slate-400">OFF</span>
+          </button>
+        </div>
+
+        <!-- Flushing Water Valve Toggle -->
+        <button id="toggle-water" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800/90 border border-slate-700/80 transition cursor-pointer">
+          <div class="flex items-center gap-2">
+            <span id="led-water" class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+            <span class="w-2.5 h-2.5 rounded-sm bg-purple-500"></span>
+            <span class="text-xs font-medium text-slate-100">Flushing Water</span>
+          </div>
+          <span id="state-water" class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">CLOSED</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="h-px bg-slate-700/60"></div>
+
+    <!-- Section 3: Automated Purge & Wash Cycle -->
+    <div>
+      <button id="btn-purge-cycle" class="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 active:scale-[0.99] text-white font-semibold text-xs shadow-lg shadow-purple-950/40 border border-purple-400/30 flex items-center justify-center gap-2 transition cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+        </svg>
+        <span>Run Purge Cycle</span>
+      </button>
+      <div class="mt-1.5 flex items-center justify-between text-[10px] text-slate-400 px-0.5">
+        <span>Auto-Purge on Print End</span>
+        <input id="chk-auto-purge" type="checkbox" checked class="accent-orange-500 w-3.5 h-3.5 cursor-pointer" />
+      </div>
+    </div>
+  </aside>
+
+  <!-- BOTTOM TELEMETRY & PLAYBACK CONTROL BAR -->
+  <footer class="fixed bottom-3 left-3 right-3 z-20 hud-panel rounded-xl px-3.5 py-2.5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+    <!-- Left: Live Telemetry Readouts -->
+    <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 lg:gap-4 flex-1">
+      <div class="bg-slate-900/75 border border-slate-700/60 rounded-lg px-2.5 py-1">
+        <div class="text-[9px] uppercase tracking-wider text-slate-400">Elapsed Time</div>
+        <div id="tel-time" class="text-xs sm:text-sm font-bold font-mono-tech text-white">00.0 s</div>
+      </div>
+      <div class="bg-slate-900/75 border border-slate-700/60 rounded-lg px-2.5 py-1">
+        <div class="text-[9px] uppercase tracking-wider text-slate-400">Nozzle Angle</div>
+        <div id="tel-angle" class="text-xs sm:text-sm font-bold font-mono-tech text-sky-400">+0.0°</div>
+      </div>
+      <div class="bg-slate-900/75 border border-slate-700/60 rounded-lg px-2.5 py-1">
+        <div class="text-[9px] uppercase tracking-wider text-slate-400">Print Speed</div>
+        <div id="tel-speed" class="text-xs sm:text-sm font-bold font-mono-tech text-emerald-400">0 mm/s</div>
+      </div>
+      <div class="bg-slate-900/75 border border-slate-700/60 rounded-lg px-2.5 py-1">
+        <div class="text-[9px] uppercase tracking-wider text-slate-400">Auger RPM</div>
+        <div id="tel-rpm" class="text-xs sm:text-sm font-bold font-mono-tech text-orange-400">0 RPM</div>
+      </div>
+      <div class="col-span-2 sm:col-span-1 bg-slate-900/75 border border-slate-700/60 rounded-lg px-2.5 py-1">
+        <div class="text-[9px] uppercase tracking-wider text-slate-400">Machine State</div>
+        <div id="tel-state" class="text-xs sm:text-sm font-bold font-mono-tech text-amber-300 truncate">READY</div>
+      </div>
+    </div>
+
+    <!-- Center: Transport & Speed/Flow Sliders -->
+    <div class="flex flex-wrap items-center justify-between lg:justify-center gap-2.5">
+      <div class="flex items-center gap-1.5">
+        <button id="btn-play-pause" class="px-3.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-orange-950/40 transition cursor-pointer">
+          <span id="play-icon">❚❚</span>
+          <span id="play-label">PAUSE</span>
+        </button>
+        <button id="btn-reset" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 font-semibold text-xs transition cursor-pointer">
+          RESET
+        </button>
+      </div>
+
+      <!-- Playback Multiplier -->
+      <div class="flex items-center gap-2 bg-slate-900/75 border border-slate-700/60 rounded-lg px-2.5 py-1">
+        <span class="text-[10px] text-slate-400 font-semibold">SPEED</span>
+        <input id="slider-speed" type="range" min="0.5" max="5.0" step="0.5" value="1.5" class="tech-slider w-16 sm:w-20" />
+        <span id="label-speed" class="text-[11px] font-mono-tech text-orange-300 w-8 text-right">1.5x</span>
+      </div>
+
+      <!-- Flow Rate Multiplier -->
+      <div class="flex items-center gap-2 bg-slate-900/75 border border-slate-700/60 rounded-lg px-2.5 py-1">
+        <span class="text-[10px] text-slate-400 font-semibold">FLOW</span>
+        <input id="slider-flow" type="range" min="0.5" max="1.6" step="0.1" value="1.0" class="tech-slider w-16 sm:w-20" />
+        <span id="label-flow" class="text-[11px] font-mono-tech text-sky-300 w-9 text-right">100%</span>
+      </div>
+    </div>
+
+    <!-- Right: Camera Presets & Fullscreen -->
+    <div class="flex items-center justify-end gap-1.5">
+      <div class="flex items-center bg-slate-900/85 border border-slate-700/70 rounded-lg p-0.5 text-[10px] font-semibold">
+        <button data-cam="iso" class="cam-btn px-2 py-1 rounded-md bg-slate-700 text-white transition cursor-pointer">ISO</button>
+        <button data-cam="nozzle" class="cam-btn px-2 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">NOZZLE</button>
+        <button data-cam="chamber" class="cam-btn px-2 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">CHAMBER</button>
+        <button data-cam="top" class="cam-btn px-2 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">TOP</button>
+      </div>
+
+      <button id="btn-fullscreen" title="Toggle Fullscreen" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-slate-200 transition cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+        </svg>
+      </button>
+    </div>
+  </footer>
+
+  <!-- G-CODE INSPECTOR MODAL -->
+  <div id="gcode-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+    <div class="hud-panel rounded-2xl w-full max-w-2xl max-h-[80vh] flex flex-col overflow-hidden border border-slate-600/70">
+      <div class="px-4 py-3 border-b border-slate-700/80 flex items-center justify-between bg-slate-900/90">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
+          <h2 class="text-sm font-bold tracking-wide text-white uppercase">Active G-Code Program Inspector</h2>
+        </div>
+        <button id="btn-close-gcode" class="text-slate-400 hover:text-white text-sm font-bold px-2 py-1 rounded bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <div class="p-3 bg-slate-950/90 text-[11px] font-mono-tech text-slate-300 overflow-y-auto flex-1 leading-relaxed" id="gcode-viewer-content"></div>
+      <div class="px-4 py-2.5 border-t border-slate-700/80 bg-slate-900/90 flex items-center justify-between text-xs text-slate-400">
+        <span id="gcode-stats-summary">0 segments</span>
+        <button id="btn-download-gcode" class="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer">Download .gcode</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION BANNER -->
+  <div id="toast-banner" class="fixed top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-0 transition-opacity duration-300 bg-slate-900/95 border border-orange-500/50 text-slate-100 text-xs font-mono-tech px-4 py-2 rounded-full shadow-xl">
+    System Initialized
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * CONCRETEGANTRY X-4000 — 3D CONCRETE PRINTING ROBOTIC ARM SIMULATOR
+     * ============================================================================
+     * Architecture:
+     * 1. Procedural Textures & GLSL Shaders (Concrete bump/diffuse, animated pipe flow)
+     * 2. Studio Scene, Print Platform & Circular Metal Waste/Purge Catch Pan
+     * 3. KUKA-Style 6-Axis Articulated Robot & Translucent Mixing Printhead
+     * 4. Dynamic Catenary Supply Hoses (Mortar, R/Y/B Pigments, Purple Flush Water)
+     * 5. Analytical 6-DOF Inverse Kinematics (IK) & Z-Axis Nozzle Tangent Swivel
+     * 6. Parametric G-Code Generators & Custom .gcode/.nc Parser (G0/G1/G2/G3)
+     * 7. Volumetric Grooved Concrete Bead Extrusion & Automated Purge Cycle
+     * 8. Synchronized Multi-Viewport Renderer (Main + 2 Scissor PiPs + 2D Mini-Map)
+     * ============================================================================
+     */
+
+    // ============================================================================
+    // 1. GLOBAL SIMULATION STATE & CONFIGURATION
+    // ============================================================================
+    const SIM = {
+      isPlaying: true,
+      elapsedTime: 0,
+      playbackSpeed: 1.5,
+      flowRate: 1.0,
+      machineState: 'INITIALIZING',
+      cameraPreset: 'iso',
+
+      // Material Valves
+      valves: {
+        mortar: true,
+        red: false,
+        yellow: false,
+        blue: false,
+        water: false
+      },
+
+      // Computed slurry visual state
+      slurryColor: new THREE.Color(0x9aa0a6),
+      targetSlurryColor: new THREE.Color(0x9aa0a6),
+      chamberFill: 0.85,
+      augerRPM: 0,
+      augerAngle: 0,
+
+      // Robot TCP Kinematics (in Three.js meters: X=right, Y=up, Z=forward)
+      tcpPos: new THREE.Vector3(0.95, 0.35, 0.0),
+      nozzleYaw: 0,          // radians (-PI to PI)
+      nozzleYawDeg: 0,       // degrees (-180 to +180)
+      currentSpeedMMs: 0,
+
+      // Toolpath & Execution State
+      rawGCodeText: '',
+      segments: [],
+      totalPrintLength: 0,
+      completedLength: 0,
+      currentSegIdx: 0,
+      segProgress: 0,
+
+      // Purge & Wash Routine State Machine
+      purgeMode: false,
+      purgePhase: 0,         // 0=none, 1=retract&move, 2=purge concrete, 3=water backflush, 4=discharge wash, 5=return/done
+      purgeTimer: 0,
+      purgeStartPos: new THREE.Vector3(),
+      purgeHeightInPan: 0.015,
+      washWaterLevelInPan: 0.004,
+
+      // Camera Orbit State
+      camSpherical: { radius: 2.85, theta: 0.68, phi: 1.04 },
+      camTarget: new THREE.Vector3(0.75, 0.45, 0.0),
+      isDragging: false,
+      isPanning: false,
+      prevMouse: { x: 0, y: 0 }
+    };
+
+    // Physical Dimensions (Meters)
+    const ROBOT_DIMS = {
+      baseHeight: 0.42,
+      shoulderForward: 0.16,
+      upperArmLen: 0.88,
+      elbowOffsetY: 0.08,
+      forearmLen: 0.84,
+      wristOffset: 0.14,
+      printheadDrop: 0.44,  // Distance from wrist center (J5) down to Nozzle Tip (TCP)
+      panCenter: new THREE.Vector3(0.58, 0.14, 0.72), // Circular waste catch pan center
+      bedCenter: new THREE.Vector3(1.12, 0.14, -0.05) // Print bed center (aligned within arm reach)
+    };
+
+    // ============================================================================
+    // 2. PROCEDURAL TEXTURES & CUSTOM GLSL SHADERS
+    // ============================================================================
+    function createConcreteTextures() {
+      const size = 256;
+      const diffCanvas = document.createElement('canvas');
+      diffCanvas.width = size;
+      diffCanvas.height = size;
+      const dCtx = diffCanvas.getContext('2d');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = size;
+      bumpCanvas.height = size;
+      const bCtx = bumpCanvas.getContext('2d');
+
+      // Base neutral grey so material.color tints cleanly
+      dCtx.fillStyle = '#dcdcdc';
+      dCtx.fillRect(0, 0, size, size);
+
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Aggregate speckles & micro-pores
+      for (let i = 0; i < 4800; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = Math.random() * 1.9 + 0.4;
+        const shade = Math.floor(175 + Math.random() * 75);
+        dCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+        dCtx.beginPath();
+        dCtx.arc(x, y, r, 0, Math.PI * 2);
+        dCtx.fill();
+
+        const bShade = Math.floor(95 + Math.random() * 110);
+        bCtx.fillStyle = `rgb(${bShade},${bShade},${bShade})`;
+        bCtx.beginPath();
+        bCtx.arc(x, y, r, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+
+      // Subtle horizontal trowel / extrusion striations
+      for (let y = 0; y < size; y += 4) {
+        const alpha = 0.04 + Math.random() * 0.06;
+        dCtx.fillStyle = y % 8 === 0 ? `rgba(255,255,255,${alpha})` : `rgba(40,40,40,${alpha})`;
+        dCtx.fillRect(0, y, size, 1.5);
+        bCtx.fillStyle = y % 8 === 0 ? 'rgba(210,210,210,0.18)' : 'rgba(50,50,50,0.18)';
+        bCtx.fillRect(0, y, size, 1.5);
+      }
+
+      const map = new THREE.CanvasTexture(diffCanvas);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(2, 1);
+
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.repeat.set(2, 1);
+
+      return { map, bumpMap };
+    }
+
+    function createStudioFloorTexture() {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+
+      // Architectural light concrete studio floor
+      ctx.fillStyle = '#e4e9f0';
+      ctx.fillRect(0, 0, size, size);
+
+      // Subtle concrete mottling
+      for (let i = 0; i < 1800; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 4 + Math.random() * 18;
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(148,163,184,0.08)';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Fine subdivision grid
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.16)';
+      ctx.lineWidth = 1;
+      const step = size / 8;
+      for (let i = 0; i <= 8; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * step, 0);
+        ctx.lineTo(i * step, size);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i * step);
+        ctx.lineTo(size, i * step);
+        ctx.stroke();
+      }
+
+      // Major tile border
+      ctx.strokeStyle = 'rgba(71, 85, 105, 0.34)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(0, 0, size, size);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(14, 14);
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    // Animated Flow Pulse Shader Material for Flexible Supply Hoses
+    function createHoseFlowMaterial(baseHex, pulseHex, speed = 2.5, freq = 14.0) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uActive: { value: 1.0 },
+          uBaseColor: { value: new THREE.Color(baseHex) },
+          uPulseColor: { value: new THREE.Color(pulseHex) },
+          uSpeed: { value: speed },
+          uFreq: { value: freq }
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          void main() {
+            vUv = uv;
+            vNormal = normalize(normalMatrix * normal);
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            vViewPos = -mvPosition.xyz;
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uActive;
+          uniform vec3 uBaseColor;
+          uniform vec3 uPulseColor;
+          uniform float uSpeed;
+          uniform float uFreq;
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+
+          void main() {
+            vec3 normal = normalize(vNormal);
+            vec3 viewDir = normalize(vViewPos);
+            // Simple studio hemisphere lighting
+            float diff = 0.55 + 0.45 * max(dot(normal, normalize(vec3(0.4, 0.9, 0.5))), 0.0);
+            float rim = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.5) * 0.25;
+
+            // Traveling fluid pulse wave along hose U coordinate
+            float wave = sin(vUv.x * uFreq - uTime * uSpeed);
+            float pulse = smoothstep(0.35, 0.95, wave) * uActive;
+
+            vec3 col = mix(uBaseColor, uPulseColor, pulse * 0.85);
+            col = col * diff + vec3(rim);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+    }
+
+    // Dynamic Swirling Slurry Shader for Translucent Mixing Chamber
+    function createSlurryShaderMaterial() {
+      return new THREE.ShaderMaterial({
+        transparent: true,
+        uniforms: {
+          uTime: { value: 0 },
+          uAugerPhase: { value: 0 },
+          uBaseColor: { value: new THREE.Color(0x9aa0a6) },
+          uRedActive: { value: 0.0 },
+          uYellowActive: { value: 0.0 },
+          uBlueActive: { value: 0.0 },
+          uWaterActive: { value: 0.0 }
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vPos;
+          void main() {
+            vUv = uv;
+            vPos = position;
+            vNormal = normalize(normalMatrix * normal);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uAugerPhase;
+          uniform vec3 uBaseColor;
+          uniform float uRedActive;
+          uniform float uYellowActive;
+          uniform float uBlueActive;
+          uniform float uWaterActive;
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vPos;
+
+          void main() {
+            float angle = atan(vPos.z, vPos.x);
+            float helical = sin(angle * 3.0 + vUv.y * 18.0 - uAugerPhase * 2.0);
+            float helical2 = cos(angle * 2.0 - vUv.y * 12.0 + uAugerPhase * 1.5);
+
+            vec3 col = uBaseColor;
+
+            // Pigment streaks swirling downward from top manifold
+            float topMask = smoothstep(0.15, 0.95, vUv.y);
+            float streakR = smoothstep(0.3, 0.9, sin(angle * 2.0 + vUv.y * 14.0 - uAugerPhase * 2.2)) * uRedActive * topMask;
+            float streakY = smoothstep(0.3, 0.9, sin(angle * 2.0 + 2.1 + vUv.y * 14.0 - uAugerPhase * 2.2)) * uYellowActive * topMask;
+            float streakB = smoothstep(0.3, 0.9, sin(angle * 2.0 + 4.2 + vUv.y * 14.0 - uAugerPhase * 2.2)) * uBlueActive * topMask;
+
+            col = mix(col, vec3(0.86, 0.18, 0.16), streakR * 0.72);
+            col = mix(col, vec3(0.95, 0.72, 0.12), streakY * 0.72);
+            col = mix(col, vec3(0.14, 0.42, 0.90), streakB * 0.72);
+
+            // Water wash turbulence
+            if (uWaterActive > 0.05) {
+              vec3 washCol = vec3(0.45, 0.68, 0.88);
+              float bubbles = smoothstep(0.5, 0.95, sin(angle * 6.0 + vUv.y * 28.0 + uTime * 8.0));
+              col = mix(col, washCol + vec3(bubbles * 0.2), uWaterActive * 0.85);
+            }
+
+            // Subtle helical shading from auger pressure waves
+            float shade = 0.85 + 0.15 * helical * helical2;
+            float light = 0.65 + 0.35 * max(dot(normalize(vNormal), normalize(vec3(0.5, 0.8, 0.6))), 0.0);
+            float alpha = mix(0.96, 0.72, uWaterActive);
+
+            gl_FragColor = vec4(col * shade * light, alpha);
+          }
+        `
+      });
+    }
+
+    // ============================================================================
+    // 3. THREE.JS SCENE, STUDIO LIGHTING, PRINT BED & WASTE CATCH PAN
+    // ============================================================================
+    const canvas = document.getElementById('three-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdce3ec);
+    scene.fog = new THREE.FogExp2(0xdce3ec, 0.045);
+
+    // Primary Main Camera
+    const mainCamera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 40);
+
+    // Secondary PiP Cameras (Chamber Close-Up & Nozzle Macro)
+    const chamberCamera = new THREE.PerspectiveCamera(34, 1.65, 0.02, 10);
+    const nozzleCamera = new THREE.PerspectiveCamera(36, 1.65, 0.02, 10);
+
+    // Studio Lighting Setup
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.78);
+    hemiLight.position.set(0, 6, 0);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfffcf5, 0.92);
+    keyLight.position.set(3.2, 4.8, 2.8);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 14;
+    const dShadow = 2.4;
+    keyLight.shadow.camera.left = -dShadow;
+    keyLight.shadow.camera.right = dShadow;
+    keyLight.shadow.camera.top = dShadow;
+    keyLight.shadow.camera.bottom = -dShadow;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.42);
+    rimLight.position.set(-3.0, 2.8, -2.5);
+    scene.add(rimLight);
+
+    // Studio Floor
+    const floorTex = createStudioFloorTexture();
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 24),
+      new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85, metalness: 0.04 })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    // Shared PBR Materials
+    const concreteTextures = createConcreteTextures();
+    const matIndustrialOrange = new THREE.MeshStandardMaterial({
+      color: 0xf26419,
+      roughness: 0.34,
+      metalness: 0.22
+    });
+    const matCharcoal = new THREE.MeshStandardMaterial({
+      color: 0x262b33,
+      roughness: 0.48,
+      metalness: 0.45
+    });
+    const matDarkSteel = new THREE.MeshStandardMaterial({
+      color: 0x3b424d,
+      roughness: 0.32,
+      metalness: 0.78
+    });
+    const matChrome = new THREE.MeshStandardMaterial({
+      color: 0xd8dee9,
+      roughness: 0.18,
+      metalness: 0.9
+    });
+    const matBrass = new THREE.MeshStandardMaterial({
+      color: 0xd9a036,
+      roughness: 0.28,
+      metalness: 0.85
+    });
+
+    // Print Bed Platform (Steel frame + Concrete/Composite Build Plate)
+    const printBedGroup = new THREE.Group();
+    printBedGroup.position.set(ROBOT_DIMS.bedCenter.x, 0, ROBOT_DIMS.bedCenter.z);
+    scene.add(printBedGroup);
+
+    const bedFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(1.16, 0.12, 1.16),
+      matCharcoal
+    );
+    bedFrame.position.y = 0.06;
+    bedFrame.castShadow = true;
+    bedFrame.receiveShadow = true;
+    printBedGroup.add(bedFrame);
+
+    const bedSurface = new THREE.Mesh(
+      new THREE.BoxGeometry(1.10, 0.022, 1.10),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.25 })
+    );
+    bedSurface.position.y = 0.129;
+    bedSurface.receiveShadow = true;
+    printBedGroup.add(bedSurface);
+
+    // Build Plate Calibration Grid Lines
+    const bedGrid = new THREE.GridHelper(1.06, 10, 0x94a3b8, 0x475569);
+    bedGrid.position.y = 0.141;
+    printBedGroup.add(bedGrid);
+
+    // Circular Metal Purge / Waste Catch Pan beside Print Bed
+    const wastePanGroup = new THREE.Group();
+    wastePanGroup.position.set(ROBOT_DIMS.panCenter.x, 0, ROBOT_DIMS.panCenter.z);
+    scene.add(wastePanGroup);
+
+    // Pan Stand Pedestal
+    const panPedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.18, 0.06, 24),
+      matCharcoal
+    );
+    panPedestal.position.y = 0.03;
+    panPedestal.castShadow = true;
+    wastePanGroup.add(panPedestal);
+
+    // Galvanized Steel Outer Rim & Bottom Basin
+    const panOuterWall = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.21, 0.09, 36, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: 0x9aa5b4,
+        roughness: 0.28,
+        metalness: 0.85,
+        side: THREE.DoubleSide
+      })
+    );
+    panOuterWall.position.y = 0.105;
+    panOuterWall.castShadow = true;
+    wastePanGroup.add(panOuterWall);
+
+    const panLip = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.008, 12, 36),
+      matChrome
+    );
+    panLip.rotation.x = Math.PI / 2;
+    panLip.position.y = 0.15;
+    wastePanGroup.add(panLip);
+
+    const panBottom = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.21, 0.21, 0.012, 36),
+      matDarkSteel
+    );
+    panBottom.position.y = 0.062;
+    panBottom.receiveShadow = true;
+    wastePanGroup.add(panBottom);
+
+    // Purged Concrete Mound inside Waste Pan (grows dynamically during purge)
+    const purgeMoundMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      new THREE.MeshStandardMaterial({
+        map: concreteTextures.map,
+        bumpMap: concreteTextures.bumpMap,
+        bumpScale: 0.005,
+        color: 0x9aa0a6,
+        roughness: 0.85
+      })
+    );
+    purgeMoundMesh.position.y = 0.066;
+    purgeMoundMesh.scale.set(0.5, 0.12, 0.5);
+    purgeMoundMesh.receiveShadow = true;
+    wastePanGroup.add(purgeMoundMesh);
+
+    // Wash Water Level Disc inside Waste Pan
+    const washPoolMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.205, 0.205, 0.005, 32),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x60a5fa,
+        transparent: true,
+        opacity: 0.0,
+        roughness: 0.12,
+        metalness: 0.1
+      })
+    );
+    washPoolMesh.position.y = 0.07;
+    wastePanGroup.add(washPoolMesh);
+
+    // ============================================================================
+    // 4. 6-AXIS ARTICULATED ROBOTIC ARM & TRANSLUCENT MIXING PRINTHEAD
+    // ============================================================================
+    const robotRoot = new THREE.Group();
+    scene.add(robotRoot);
+
+    // Heavy Floor Pedestal Anchor Plate
+    const anchorPlate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.35, 0.04, 32),
+      matCharcoal
+    );
+    anchorPlate.position.y = 0.02;
+    anchorPlate.castShadow = true;
+    anchorPlate.receiveShadow = true;
+    robotRoot.add(anchorPlate);
+
+    // Corner Mounting Bolts
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 6), matChrome);
+      bolt.position.set(Math.cos(a) * 0.29, 0.045, Math.sin(a) * 0.29);
+      robotRoot.add(bolt);
+    }
+
+    const baseColumn = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.21, 0.25, 0.24, 28),
+      matCharcoal
+    );
+    baseColumn.position.y = 0.16;
+    baseColumn.castShadow = true;
+    robotRoot.add(baseColumn);
+
+    // --- JOINT 1: Rotating Turret (Y-axis yaw) ---
+    const j1Group = new THREE.Group();
+    j1Group.position.set(0, 0.28, 0);
+    robotRoot.add(j1Group);
+
+    const turretRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.22, 0.03, 28),
+      matDarkSteel
+    );
+    j1Group.add(turretRing);
+
+    const turretHousing = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.22, 0.28),
+      matIndustrialOrange
+    );
+    turretHousing.position.set(0.03, 0.11, 0);
+    turretHousing.castShadow = true;
+    j1Group.add(turretHousing);
+
+    // Rear Counterweight Motor Pod
+    const j1Motor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, 0.18, 20),
+      matCharcoal
+    );
+    j1Motor.rotation.z = Math.PI / 2;
+    j1Motor.position.set(-0.18, 0.12, 0);
+    j1Motor.castShadow = true;
+    j1Group.add(j1Motor);
+
+    // --- JOINT 2: Shoulder Pitch (Z-axis pitch) ---
+    const j2Group = new THREE.Group();
+    j2Group.position.set(ROBOT_DIMS.shoulderForward, ROBOT_DIMS.baseHeight - 0.28, 0);
+    j1Group.add(j2Group);
+
+    const shoulderDrum = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.12, 0.34, 24),
+      matCharcoal
+    );
+    shoulderDrum.rotation.x = Math.PI / 2;
+    shoulderDrum.castShadow = true;
+    j2Group.add(shoulderDrum);
+
+    // Lower Arm Boom (extends along +Y of j2Group by upperArmLen)
+    const lowerArmCast = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, ROBOT_DIMS.upperArmLen, 0.18),
+      matIndustrialOrange
+    );
+    lowerArmCast.position.set(0, ROBOT_DIMS.upperArmLen * 0.5, 0);
+    lowerArmCast.castShadow = true;
+    j2Group.add(lowerArmCast);
+
+    // Side Structural Ribs on Lower Arm
+    const armRib = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, ROBOT_DIMS.upperArmLen * 0.72, 0.21),
+      matCharcoal
+    );
+    armRib.position.set(0, ROBOT_DIMS.upperArmLen * 0.48, 0);
+    j2Group.add(armRib);
+
+    // --- JOINT 3: Elbow Pitch (Z-axis pitch) ---
+    const j3Group = new THREE.Group();
+    j3Group.position.set(0, ROBOT_DIMS.upperArmLen, 0);
+    j2Group.add(j3Group);
+
+    const elbowDrum = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.105, 0.105, 0.26, 24),
+      matCharcoal
+    );
+    elbowDrum.rotation.x = Math.PI / 2;
+    elbowDrum.castShadow = true;
+    j3Group.add(elbowDrum);
+
+    // Elbow Rear Servo Housing
+    const elbowRearPod = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.18, 0.20),
+      matIndustrialOrange
+    );
+    elbowRearPod.position.set(-0.08, ROBOT_DIMS.elbowOffsetY * 0.5, 0);
+    elbowRearPod.castShadow = true;
+    j3Group.add(elbowRearPod);
+
+    // Forearm Tube extending along +X of j3Group
+    const forearmTube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.068, 0.085, ROBOT_DIMS.forearmLen - 0.12, 20),
+      matIndustrialOrange
+    );
+    forearmTube.rotation.z = -Math.PI / 2;
+    forearmTube.position.set(ROBOT_DIMS.forearmLen * 0.5, ROBOT_DIMS.elbowOffsetY, 0);
+    forearmTube.castShadow = true;
+    j3Group.add(forearmTube);
+
+    // Hose Bracket Mount on Forearm (Anchor point for supply hoses)
+    const hoseManifoldBracket = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.08, 0.14),
+      matCharcoal
+    );
+    hoseManifoldBracket.position.set(ROBOT_DIMS.forearmLen * 0.42, ROBOT_DIMS.elbowOffsetY + 0.08, 0);
+    j3Group.add(hoseManifoldBracket);
+
+    const hoseAnchorObj = new THREE.Object3D();
+    hoseAnchorObj.position.set(0, 0.04, 0);
+    hoseManifoldBracket.add(hoseAnchorObj);
+
+    // --- JOINT 4: Forearm Roll (X-axis) ---
+    const j4Group = new THREE.Group();
+    j4Group.position.set(ROBOT_DIMS.forearmLen, ROBOT_DIMS.elbowOffsetY, 0);
+    j3Group.add(j4Group);
+
+    const wristCollar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.065, 0.12, 20),
+      matDarkSteel
+    );
+    wristCollar.rotation.z = -Math.PI / 2;
+    j4Group.add(wristCollar);
+
+    // --- JOINT 5: Wrist Pitch (Z-axis, keeps printhead strictly vertical) ---
+    const j5Group = new THREE.Group();
+    j5Group.position.set(ROBOT_DIMS.wristOffset, 0, 0);
+    j4Group.add(j5Group);
+
+    const wristFork = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.12, 0.13),
+      matCharcoal
+    );
+    wristFork.castShadow = true;
+    j5Group.add(wristFork);
+
+    // ============================================================================
+    // 5. TRANSLUCENT MIXING PRINTHEAD, HELICAL AUGER & SWIVEL TROWEL NOZZLE (J6)
+    // ============================================================================
+    const printheadMount = new THREE.Group();
+    // j5Group stays world-aligned vertically so -Y is straight down
+    j5Group.add(printheadMount);
+
+    // Top Flange & Auger Drive Servo Motor
+    const topFlange = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.08, 0.035, 24),
+      matDarkSteel
+    );
+    topFlange.position.y = -0.06;
+    topFlange.castShadow = true;
+    printheadMount.add(topFlange);
+
+    const augerMotor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.046, 0.046, 0.11, 20),
+      matCharcoal
+    );
+    augerMotor.position.y = 0.015;
+    augerMotor.castShadow = true;
+    printheadMount.add(augerMotor);
+
+    // 5 Hose Inlet Port Connectors on Printhead Top Collar
+    const portSpecs = [
+      { name: 'mortar', pos: new THREE.Vector3(-0.048, -0.045, 0.0), r: 0.017, color: 0x475569 },
+      { name: 'red',    pos: new THREE.Vector3(-0.025, -0.045, 0.048), r: 0.008, color: 0xef4444 },
+      { name: 'yellow', pos: new THREE.Vector3( 0.015, -0.045, 0.052), r: 0.008, color: 0xf59e0b },
+      { name: 'blue',   pos: new THREE.Vector3( 0.048, -0.045, 0.026), r: 0.008, color: 0x3b82f6 },
+      { name: 'water',  pos: new THREE.Vector3(-0.025, -0.045, -0.048), r: 0.009, color: 0xa855f7 }
+    ];
+
+    const inletPortAnchors = {};
+    portSpecs.forEach((p) => {
+      const fitting = new THREE.Mesh(
+        new THREE.CylinderGeometry(p.r, p.r * 1.15, 0.028, 14),
+        matBrass
+      );
+      fitting.position.copy(p.pos);
+      printheadMount.add(fitting);
+
+      const anchor = new THREE.Object3D();
+      anchor.position.set(0, 0.014, 0);
+      fitting.add(anchor);
+      inletPortAnchors[p.name] = anchor;
+    });
+
+    // Translucent Acrylic/Glass Vertical Mixing Barrel (y from -0.08 to -0.32)
+    const barrelHeight = 0.24;
+    const barrelRadius = 0.056;
+    const barrelCenterY = -0.20;
+
+    const glassBarrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(barrelRadius, barrelRadius, barrelHeight, 32, 1, true),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xeef6ff,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 0.08,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    glassBarrel.position.y = barrelCenterY;
+    glassBarrel.renderOrder = 3;
+    printheadMount.add(glassBarrel);
+
+    // Stainless Steel Tie-Rods around the Acrylic Barrel
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const rod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0032, 0.0032, barrelHeight + 0.02, 8),
+        matChrome
+      );
+      rod.position.set(Math.cos(a) * (barrelRadius + 0.009), barrelCenterY, Math.sin(a) * (barrelRadius + 0.009));
+      printheadMount.add(rod);
+    }
+
+    // Internal Rotating Helical Auger Screw
+    const augerGroup = new THREE.Group();
+    augerGroup.position.y = barrelCenterY;
+    printheadMount.add(augerGroup);
+
+    const augerShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, barrelHeight + 0.03, 16),
+      matChrome
+    );
+    augerGroup.add(augerShaft);
+
+    // Build continuous helical auger flighting using TubeGeometry along a helix curve
+    class HelixCurve extends THREE.Curve {
+      constructor(radius, height, turns) {
+        super();
+        this.radius = radius;
+        this.height = height;
+        this.turns = turns;
+      }
+      getPoint(t) {
+        const angle = t * Math.PI * 2 * this.turns;
+        const y = (0.5 - t) * this.height;
+        return new THREE.Vector3(Math.cos(angle) * this.radius, y, Math.sin(angle) * this.radius);
+      }
+    }
+
+    const helixCurve = new HelixCurve(0.034, barrelHeight - 0.02, 4.5);
+    const augerBlade = new THREE.Mesh(
+      new THREE.TubeGeometry(helixCurve, 120, 0.0075, 8, false),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.25, metalness: 0.88 })
+    );
+    augerGroup.add(augerBlade);
+
+    // Dynamic Concrete Slurry Volume inside Translucent Chamber
+    const slurryMaterial = createSlurryShaderMaterial();
+    const slurryMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(barrelRadius - 0.004, barrelRadius - 0.004, barrelHeight - 0.01, 28),
+      slurryMaterial
+    );
+    slurryMesh.position.y = barrelCenterY;
+    slurryMesh.renderOrder = 2;
+    printheadMount.add(slurryMesh);
+
+    // Lower Tapered Funnel Cone (y from -0.32 to -0.38)
+    const lowerFunnel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.064, 0.028, 0.065, 24),
+      matDarkSteel
+    );
+    lowerFunnel.position.y = -0.352;
+    lowerFunnel.castShadow = true;
+    printheadMount.add(lowerFunnel);
+
+    // --- JOINT 6: Swivel Trowel Nozzle (Rotates around Z/vertical axis to stay tangent to XY path) ---
+    const j6NozzleGroup = new THREE.Group();
+    j6NozzleGroup.position.set(0, -0.385, 0);
+    printheadMount.add(j6NozzleGroup);
+
+    // Swivel Rotary Bearing Ring with Degree Tick Indicator
+    const swivelRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.032, 0.018, 20),
+      matIndustrialOrange
+    );
+    swivelRing.position.y = -0.009;
+    j6NozzleGroup.add(swivelRing);
+
+    // Forward Heading Pointer Fin on Swivel Nozzle
+    const headingFin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.022, 0.012, 0.006),
+      matChrome
+    );
+    headingFin.position.set(0.034, -0.009, 0);
+    j6NozzleGroup.add(headingFin);
+
+    // Rectangular Extrusion Nozzle Spout (aligned along local +X = forward motion direction)
+    const nozzleSpout = new THREE.Mesh(
+      new THREE.BoxGeometry(0.044, 0.038, 0.042),
+      matChrome
+    );
+    nozzleSpout.position.y = -0.036;
+    nozzleSpout.castShadow = true;
+    j6NozzleGroup.add(nozzleSpout);
+
+    // Side Trowel Smoothing Wings (produce flat-topped, clean concrete bead edges)
+    const trowelPlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.056, 0.004, 0.048),
+      matBrass
+    );
+    trowelPlate.position.set(-0.006, -0.054, 0);
+    j6NozzleGroup.add(trowelPlate);
+
+    // Live Extrusion Stream Cone directly at Nozzle Tip (TCP is at y = -0.44 from j5Group)
+    const nozzleExitStream = new THREE.Mesh(
+      new THREE.BoxGeometry(0.036, 0.018, 0.038),
+      new THREE.MeshStandardMaterial({
+        map: concreteTextures.map,
+        color: 0x9aa0a6,
+        roughness: 0.78
+      })
+    );
+    nozzleExitStream.position.set(0, -0.06, 0);
+    nozzleExitStream.visible = false;
+    j6NozzleGroup.add(nozzleExitStream);
+
+    // ============================================================================
+    // 6. DYNAMIC CATENARY SUPPLY HOSES WITH ANIMATED FLOW SHADERS
+    // ============================================================================
+    const hoseConfigs = [
+      { name: 'mortar', radius: 0.016, sag: 0.14, offset: new THREE.Vector3(-0.02, 0.01, -0.03), mat: createHoseFlowMaterial(0x27303f, 0x94a3b8, 3.2, 12.0) },
+      { name: 'red',    radius: 0.0065, sag: 0.18, offset: new THREE.Vector3(0.01, 0.0, 0.045),  mat: createHoseFlowMaterial(0x7f1d1d, 0xf87171, 4.5, 18.0) },
+      { name: 'yellow', radius: 0.0065, sag: 0.20, offset: new THREE.Vector3(0.02, 0.0, 0.025),  mat: createHoseFlowMaterial(0x78350f, 0xfbbf24, 4.5, 18.0) },
+      { name: 'blue',   radius: 0.0065, sag: 0.19, offset: new THREE.Vector3(0.03, 0.0, 0.005),  mat: createHoseFlowMaterial(0x1e3a8a, 0x60a5fa, 4.5, 18.0) },
+      { name: 'water',  radius: 0.0075, sag: 0.17, offset: new THREE.Vector3(-0.01, 0.0, -0.05), mat: createHoseFlowMaterial(0x581c87, 0xc084fc, 5.5, 20.0) }
+    ];
+
+    const dynamicHoses = hoseConfigs.map((cfg) => {
+      const initCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0.2, -0.1, 0),
+        new THREE.Vector3(0.4, 0, 0)
+      ]);
+      const geo = new THREE.TubeGeometry(initCurve, 24, cfg.radius, 8, false);
+      const mesh = new THREE.Mesh(geo, cfg.mat);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      return { ...cfg, mesh };
+    });
+
+    const _pStart = new THREE.Vector3();
+    const _pEnd = new THREE.Vector3();
+    const _pMid1 = new THREE.Vector3();
+    const _pMid2 = new THREE.Vector3();
+
+    function updateDynamicHoses() {
+      scene.updateMatrixWorld(true);
+      hoseAnchorObj.getWorldPosition(_pStart);
+
+      dynamicHoses.forEach((h) => {
+        const portAnchor = inletPortAnchors[h.name];
+        if (!portAnchor) return;
+        portAnchor.getWorldPosition(_pEnd);
+
+        const startPt = _pStart.clone().add(h.offset);
+        _pMid1.lerpVectors(startPt, _pEnd, 0.35);
+        _pMid1.y -= h.sag;
+
+        _pMid2.lerpVectors(startPt, _pEnd, 0.72);
+        _pMid2.y -= h.sag * 0.75;
+
+        const curve = new THREE.CatmullRomCurve3([startPt, _pMid1, _pMid2, _pEnd.clone()]);
+        h.mesh.geometry.dispose();
+        h.mesh.geometry = new THREE.TubeGeometry(curve, 24, h.radius, 8, false);
+      });
+    }
+
+    // ============================================================================
+    // 7. ANALYTICAL 6-DOF INVERSE KINEMATICS (IK) SOLVER
+    // ============================================================================
+    function solveAnalyticalIK(tcpWorldPos, nozzleYawRad) {
+      // 1. Joint 1: Base turret yaw so local +X points directly toward (tcpWorldPos.x, tcpWorldPos.z)
+      // In Three.js, rotating around +Y by theta maps local (1,0,0) -> (cos(theta), 0, -sin(theta))
+      const theta1 = Math.atan2(-tcpWorldPos.z, tcpWorldPos.x);
+      j1Group.rotation.y = theta1;
+
+      // 2. Work strictly in the J1 vertical plane (x = radial distance from J2 shoulder, y = height above J2)
+      const rTarget = Math.hypot(tcpWorldPos.x, tcpWorldPos.z) - ROBOT_DIMS.shoulderForward;
+      const yTarget = tcpWorldPos.y + ROBOT_DIMS.printheadDrop - ROBOT_DIMS.baseHeight;
+
+      // Link 1: Upper arm from J2 (0,0) to J3 (0, L1) -> length L1
+      const L1 = ROBOT_DIMS.upperArmLen;
+
+      // Link 2: Rigid forearm assembly from J3 to J5 wrist center:
+      // In j3Group local space, J5 is at (forearmLen + wristOffset, elbowOffsetY, 0)
+      const fx = ROBOT_DIMS.forearmLen + ROBOT_DIMS.wristOffset;
+      const fy = ROBOT_DIMS.elbowOffsetY;
+      const L2 = Math.hypot(fx, fy);
+
+      // Clamp target within reachable annulus of the 2-link arm
+      const maxReach = (L1 + L2) * 0.995;
+      const minReach = Math.abs(L1 - L2) + 0.05;
+      let dist = Math.hypot(rTarget, yTarget);
+      let rx = rTarget;
+      let ry = yTarget;
+
+      if (dist > maxReach) {
+        rx *= maxReach / dist;
+        ry *= maxReach / dist;
+        dist = maxReach;
+      } else if (dist < minReach) {
+        const s = minReach / Math.max(dist, 0.001);
+        rx *= s;
+        ry *= s;
+        dist = minReach;
+      }
+
+      // 3. Exact Circle-Circle Intersection for Elbow-Up Joint J3 position (ex, ey) in J1 plane:
+      // |E| = L1, |W - E| = L2, choosing the upper elbow solution (higher Y)
+      const a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist);
+      const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+      const ux = rx / dist;
+      const uy = ry / dist;
+
+      // Upper perpendicular to (ux, uy) is (-uy, ux)
+      const ex = a * ux - h * uy;
+      const ey = a * uy + h * ux;
+
+      // 4. Joint 2 (Shoulder Pitch):
+      // At j2RotZ = 0, upper arm points along (0, 1). Rotating by j2RotZ maps (0, 1) -> (-sin(j2RotZ), cos(j2RotZ))
+      const j2RotZ = Math.atan2(-ex, ey);
+      j2Group.rotation.z = j2RotZ;
+
+      // 5. Joint 3 (Elbow Pitch):
+      // Forearm vector from E to W in J1 plane is (wx_e, wy_e) = (rx - ex, ry - ey)
+      const wx_e = rx - ex;
+      const wy_e = ry - ey;
+      // World-plane angle of vector E->W minus local angle of (fx, fy) inside j3Group
+      const worldForearmAngle = Math.atan2(wy_e, wx_e);
+      const localForearmAngle = Math.atan2(fy, fx);
+      const j3RotZ = worldForearmAngle - localForearmAngle - j2RotZ;
+      j3Group.rotation.z = j3RotZ;
+
+      // 6. Joint 4 & Joint 5: Keep printhead strictly vertical in world space
+      j4Group.rotation.x = 0;
+      j5Group.rotation.z = -(j2RotZ + j3RotZ);
+
+      // 7. Joint 6: Swivel trowel nozzle around vertical axis to stay tangent to XY motion
+      j6NozzleGroup.rotation.y = nozzleYawRad - theta1;
+    }
+
+    // ============================================================================
+    // 8. G-CODE GENERATOR (PARAMETRIC PRESETS) & CUSTOM FILE PARSER
+    // ============================================================================
+    function generatePresetGCode(presetName) {
+      const lines = [
+        `; ConcreteGantry X-4000 Toolpath`,
+        `; Preset: ${presetName.toUpperCase()}`,
+        `G21 ; Millimeters`,
+        `G90 ; Absolute positioning`,
+        `M82 ; Absolute extrusion`
+      ];
+
+      let eAccum = 0;
+      const layerHeight = 16; // 16 mm per layer
+      const feedPrint = 3600; // 60 mm/s = 3600 mm/min
+      const feedTravel = 9000;
+
+      if (presetName === 'serpentine') {
+        // Preset 1: Continuous Serpentine Wall with 180-degree hairpin turns (Default)
+        const layers = 5;
+        const passes = 4;
+        const lengthX = 560; // mm
+        const pitchZ = 68;   // mm spacing between passes
+        const startX = -lengthX / 2;
+        const startZ = -((passes - 1) * pitchZ) / 2;
+
+        for (let l = 0; l < layers; l++) {
+          const zHeight = (l + 1) * layerHeight;
+          const reverseLayer = l % 2 === 1;
+
+          for (let pIdx = 0; pIdx < passes; pIdx++) {
+            const p = reverseLayer ? (passes - 1 - pIdx) : pIdx;
+            const passY = startZ + p * pitchZ;
+            const goForwardX = (pIdx % 2 === 0);
+            const x0 = goForwardX ? startX : -startX;
+            const x1 = goForwardX ? -startX : startX;
+
+            if (l === 0 && pIdx === 0) {
+              lines.push(`G0 X${x0.toFixed(1)} Y${passY.toFixed(1)} Z${(zHeight + 40).toFixed(1)} F${feedTravel}`);
+              lines.push(`G1 Z${zHeight.toFixed(1)} F1800`);
+            } else if (pIdx === 0) {
+              // Step up to next layer smoothly
+              lines.push(`G1 X${x0.toFixed(1)} Y${passY.toFixed(1)} Z${zHeight.toFixed(1)} F2400 E${(eAccum += 1.2).toFixed(2)}`);
+            }
+
+            // Linear extrusion pass
+            eAccum += lengthX * 0.045;
+            lines.push(`G1 X${x1.toFixed(1)} Y${passY.toFixed(1)} Z${zHeight.toFixed(1)} F${feedPrint} E${eAccum.toFixed(2)}`);
+
+            // 180-degree smooth hairpin turn to next pass
+            if (pIdx < passes - 1) {
+              const nextP = reverseLayer ? (passes - 2 - pIdx) : (pIdx + 1);
+              const nextY = startZ + nextP * pitchZ;
+              const midY = (passY + nextY) * 0.5;
+              const radius = Math.abs(nextY - passY) * 0.5;
+              const bulgeX = goForwardX ? (x1 + radius) : (x1 - radius);
+
+              // Approximated smooth semicircular hairpin arc
+              const arcSteps = 8;
+              for (let s = 1; s <= arcSteps; s++) {
+                const t = s / arcSteps;
+                const ang = (t - 0.5) * Math.PI;
+                const ax = x1 + (goForwardX ? 1 : -1) * Math.cos(ang) * radius;
+                const ay = midY + Math.sin(ang) * (nextY - passY) * 0.5;
+                eAccum += (Math.PI * radius / arcSteps) * 0.045;
+                lines.push(`G1 X${ax.toFixed(2)} Y${ay.toFixed(2)} Z${zHeight.toFixed(1)} F${Math.round(feedPrint * 0.72)} E${eAccum.toFixed(2)}`);
+              }
+            }
+          }
+        }
+      } else if (presetName === 'sinusoidal') {
+        // Preset 2: Sinusoidal Architectural Wave Wall
+        const layers = 6;
+        const spanX = 640;
+        const ampZ = 115;
+        const steps = 48;
+
+        for (let l = 0; l < layers; l++) {
+          const zHeight = (l + 1) * layerHeight;
+          const forward = l % 2 === 0;
+          for (let i = 0; i <= steps; i++) {
+            const frac = forward ? (i / steps) : (1 - i / steps);
+            const x = -spanX / 2 + frac * spanX;
+            const phaseShift = (l % 2) * 0.35;
+            const y = Math.sin(frac * Math.PI * 3.0 + phaseShift) * ampZ;
+
+            if (l === 0 && i === 0) {
+              lines.push(`G0 X${x.toFixed(2)} Y${y.toFixed(2)} Z${(zHeight + 45).toFixed(2)} F${feedTravel}`);
+              lines.push(`G1 Z${zHeight.toFixed(2)} F1800`);
+            } else {
+              eAccum += 1.4;
+              lines.push(`G1 X${x.toFixed(2)} Y${y.toFixed(2)} Z${zHeight.toFixed(2)} F${feedPrint} E${eAccum.toFixed(2)}`);
+            }
+          }
+        }
+      } else if (presetName === 'helical') {
+        // Preset 3: Continuous Multi-Layer Helical Column
+        const turns = 7.5;
+        const radius = 195;
+        const totalSteps = 210;
+        const totalHeight = 145;
+
+        for (let i = 0; i <= totalSteps; i++) {
+          const t = i / totalSteps;
+          const angle = t * Math.PI * 2 * turns;
+          const rMod = radius + Math.sin(angle * 4.0) * 14; // Subtle fluted architectural ribs
+          const x = Math.cos(angle) * rMod;
+          const y = Math.sin(angle) * rMod;
+          const z = 14 + t * totalHeight;
+
+          if (i === 0) {
+            lines.push(`G0 X${x.toFixed(2)} Y${y.toFixed(2)} Z${(z + 45).toFixed(2)} F${feedTravel}`);
+            lines.push(`G1 Z${z.toFixed(2)} F1800`);
+          } else {
+            eAccum += 1.5;
+            lines.push(`G1 X${x.toFixed(2)} Y${y.toFixed(2)} Z${z.toFixed(2)} F${feedPrint} E${eAccum.toFixed(2)}`);
+          }
+        }
+      }
+
+      lines.push(`G0 Z195.0 F${feedTravel} ; Retract`);
+      lines.push(`M2 ; End of Program`);
+      return lines.join('\n');
+    }
+
+    /**
+     * Parses standard G-code & CNC .nc files (G0, G1, G2, G3, F, E, and M3/M05 pump triggers)
+     * into normalized 3D world segments centered on the print bed platform.
+     */
+    function parseGCode(text) {
+      const rawLines = text.split(/\r?\n/);
+      const rawMoves = [];
+
+      let curX = 0, curY = 0, curZ = 40;
+      let curF = 3600;
+      let curE = 0;
+      let isAbsPos = true;
+      let isAbsE = true;
+      let spindleExtrudeOn = false;
+      const hasAnyE = /\bE\s*[-+]?[0-9]/i.test(text);
+
+      for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
+        const clean = rawLines[lineIdx].split(';')[0].replace(/\(.*?\)/g, '').trim().toUpperCase();
+        if (!clean) continue;
+
+        if (clean.includes('G90')) isAbsPos = true;
+        if (clean.includes('G91')) isAbsPos = false;
+        if (clean.includes('M82')) isAbsE = true;
+        if (clean.includes('M83')) isAbsE = false;
+
+        // Support M3/M03/M4 (extruder/pump ON) and M5/M05 (extruder/pump OFF) for CNC-style .nc toolpaths
+        if (/\bM0?[34]\b/.test(clean)) spindleExtrudeOn = true;
+        if (/\bM0?5\b/.test(clean)) spindleExtrudeOn = false;
+
+        const cmdMatch = clean.match(/^(G0|G00|G1|G01|G2|G02|G3|G03)\b/);
+        if (!cmdMatch) continue;
+
+        const cmd = cmdMatch[1];
+        const getParam = (letter) => {
+          const m = clean.match(new RegExp(letter + '\\s*([-+]?[0-9]*\\.?[0-9]+)'));
+          return m ? parseFloat(m[1]) : null;
+        };
+
+        const pX = getParam('X');
+        const pY = getParam('Y');
+        const pZ = getParam('Z');
+        const pF = getParam('F');
+        const pE = getParam('E');
+        const pI = getParam('I') || 0;
+        const pJ = getParam('J') || 0;
+
+        if (pF !== null) curF = pF;
+
+        const nextX = pX !== null ? (isAbsPos ? pX : curX + pX) : curX;
+        const nextY = pY !== null ? (isAbsPos ? pY : curY + pY) : curY;
+        const nextZ = pZ !== null ? (isAbsPos ? pZ : curZ + pZ) : curZ;
+
+        let deltaE = 0;
+        if (pE !== null) {
+          deltaE = isAbsE ? (pE - curE) : pE;
+          curE = isAbsE ? pE : (curE + pE);
+        }
+
+        const isRapid = (cmd === 'G0' || cmd === 'G00');
+        const isExtruding = !isRapid && (hasAnyE ? (deltaE > 0.0001) : spindleExtrudeOn);
+
+        if (cmd === 'G2' || cmd === 'G02' || cmd === 'G3' || cmd === 'G03') {
+          // Subdivide G2/G3 Circular Arc into linear chords
+          const cw = (cmd === 'G2' || cmd === 'G02');
+          const centerX = curX + pI;
+          const centerY = curY + pJ;
+          const radius = Math.hypot(curX - centerX, curY - centerY);
+          const startAng = Math.atan2(curY - centerY, curX - centerX);
+          let endAng = Math.atan2(nextY - centerY, nextX - centerX);
+
+          if (cw && endAng >= startAng) endAng -= Math.PI * 2;
+          if (!cw && endAng <= startAng) endAng += Math.PI * 2;
+
+          const arcSteps = Math.max(8, Math.ceil(Math.abs(endAng - startAng) * radius / 12));
+          let prevAx = curX, prevAy = curY, prevAz = curZ;
+
+          for (let s = 1; s <= arcSteps; s++) {
+            const t = s / arcSteps;
+            const ang = startAng + (endAng - startAng) * t;
+            const ax = centerX + Math.cos(ang) * radius;
+            const ay = centerY + Math.sin(ang) * radius;
+            const az = curZ + (nextZ - curZ) * t;
+
+            rawMoves.push({
+              x0: prevAx, y0: prevAy, z0: prevAz,
+              x1: ax, y1: ay, z1: az,
+              feed: curF,
+              extrude: isExtruding
+            });
+            prevAx = ax; prevAy = ay; prevAz = az;
+          }
+        } else {
+          rawMoves.push({
+            x0: curX, y0: curY, z0: curZ,
+            x1: nextX, y1: nextY, z1: nextZ,
+            feed: curF,
+            extrude: isExtruding
+          });
+        }
+
+        curX = nextX;
+        curY = nextY;
+        curZ = nextZ;
+      }
+
+      // Auto-scale & center G-code coordinates onto the 1.1m x 1.1m print bed
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity;
+      rawMoves.forEach((m) => {
+        if (m.extrude) {
+          minX = Math.min(minX, m.x0, m.x1);
+          maxX = Math.max(maxX, m.x0, m.x1);
+          minY = Math.min(minY, m.y0, m.y1);
+          maxY = Math.max(maxY, m.y0, m.y1);
+          minZ = Math.min(minZ, m.z0, m.z1);
+        }
+      });
+
+      if (!isFinite(minX)) {
+        minX = -200; maxX = 200; minY = -200; maxY = 200; minZ = 16;
+      }
+
+      const spanX = Math.max(maxX - minX, 1);
+      const spanY = Math.max(maxY - minY, 1);
+      const maxSpan = Math.max(spanX, spanY);
+      // Convert mm -> meters (0.001), or auto-fit if larger than 0.85m bed footprint
+      const scale = maxSpan > 850 ? (0.82 / maxSpan) : 0.001;
+      const midX = (minX + maxX) * 0.5;
+      const midY = (minY + maxY) * 0.5;
+      const baseBedY = ROBOT_DIMS.bedCenter.y + 0.002;
+
+      const segments = [];
+      let totalDist = 0;
+
+      for (let i = 0; i < rawMoves.length; i++) {
+        const m = rawMoves[i];
+        // Map G-code (X, Y, Z) -> Three.js World (X, Y_up, Z)
+        const start = new THREE.Vector3(
+          ROBOT_DIMS.bedCenter.x + (m.x0 - midX) * scale,
+          baseBedY + Math.max(0.008, (m.z0 - minZ + 16) * scale),
+          ROBOT_DIMS.bedCenter.z + (m.y0 - midY) * scale
+        );
+        const end = new THREE.Vector3(
+          ROBOT_DIMS.bedCenter.x + (m.x1 - midX) * scale,
+          baseBedY + Math.max(0.008, (m.z1 - minZ + 16) * scale),
+          ROBOT_DIMS.bedCenter.z + (m.y1 - midY) * scale
+        );
+
+        const len = start.distanceTo(end);
+        if (len < 0.0002) continue;
+
+        const dx = end.x - start.x;
+        const dz = end.z - start.z;
+        const xyLen = Math.hypot(dx, dz);
+        const yaw = xyLen > 0.0005 ? Math.atan2(-dz, dx) : (segments.length > 0 ? segments[segments.length - 1].yaw : 0);
+
+        // Speed in m/s (F is in mm/min -> divide by 60000)
+        const speedMS = Math.max(0.015, (m.feed / 60000) * (scale / 0.001));
+
+        segments.push({
+          start,
+          end,
+          length: len,
+          yaw,
+          speedMS,
+          feedMMs: m.feed / 60,
+          extrude: m.extrude
+        });
+
+        totalDist += len;
+      }
+
+      return { segments, totalDist };
+    }
+
+    // ============================================================================
+    // 9. VOLUMETRIC CONCRETE BEAD EXTRUSION & G-CODE TOOLPATH PREVIEW LINES
+    // ============================================================================
+    const beadGroup = new THREE.Group();
+    scene.add(beadGroup);
+
+    const previewLinesGroup = new THREE.Group();
+    scene.add(previewLinesGroup);
+
+    let activeBeadStrip = null;
+
+    function clearPrintedBeads() {
+      while (beadGroup.children.length > 0) {
+        const child = beadGroup.children[0];
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) child.material.dispose();
+        beadGroup.remove(child);
+      }
+      activeBeadStrip = null;
+    }
+
+    function buildToolpathPreview(segments) {
+      while (previewLinesGroup.children.length > 0) {
+        const c = previewLinesGroup.children[0];
+        if (c.geometry) c.geometry.dispose();
+        if (c.material) c.material.dispose();
+        previewLinesGroup.remove(c);
+      }
+
+      const extrudePts = [];
+      const travelPts = [];
+
+      segments.forEach((seg) => {
+        if (seg.extrude) {
+          extrudePts.push(seg.start, seg.end);
+        } else {
+          travelPts.push(seg.start, seg.end);
+        }
+      });
+
+      if (extrudePts.length > 0) {
+        const geo = new THREE.BufferGeometry().setFromPoints(extrudePts);
+        const mat = new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35 });
+        previewLinesGroup.add(new THREE.LineSegments(geo, mat));
+      }
+
+      if (travelPts.length > 0) {
+        const geo = new THREE.BufferGeometry().setFromPoints(travelPts);
+        const mat = new THREE.LineDashedMaterial({
+          color: 0xf97316,
+          dashSize: 0.02,
+          gapSize: 0.015,
+          transparent: true,
+          opacity: 0.35
+        });
+        const lines = new THREE.LineSegments(geo, mat);
+        lines.computeLineDistances();
+        previewLinesGroup.add(lines);
+      }
+    }
+
+    /**
+     * Generates a realistic, thick, flat-topped 3D concrete bead profile (12 vertices per cross-section)
+     * with plump rounded mortar bulges, recessed layer contact grooves, and proper outward normals.
+     */
+    function createBeadCrossSection(pos, yaw, width, height) {
+      const hw = width * 0.5;
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
+
+      // Local right vector perpendicular to heading in XZ plane (Right x Up = Backward)
+      const rx = sin;
+      const rz = cos;
+
+      const makePt = (lat, yFrac) => new THREE.Vector3(
+        pos.x + rx * lat,
+        pos.y - height * (1.0 - yFrac),
+        pos.z + rz * lat
+      );
+
+      // 12-point plump concrete layer profile (Left bottom -> bulging lower lobe -> mid-groove -> bulging upper lobe -> flat trowel top -> Right side)
+      return [
+        makePt(-hw * 0.78, 0.00),  // 0: Bottom-left contact
+        makePt(-hw * 1.00, 0.22),  // 1: Lower-left mortar bulge
+        makePt(-hw * 0.90, 0.48),  // 2: Mid-left layer groove indentation
+        makePt(-hw * 1.02, 0.74),  // 3: Upper-left mortar bulge
+        makePt(-hw * 0.86, 0.94),  // 4: Top-left rounded shoulder
+        makePt(-hw * 0.68, 1.00),  // 5: Top-left trowel flat edge
+        makePt( hw * 0.68, 1.00),  // 6: Top-right trowel flat edge
+        makePt( hw * 0.86, 0.94),  // 7: Top-right rounded shoulder
+        makePt( hw * 1.02, 0.74),  // 8: Upper-right mortar bulge
+        makePt( hw * 0.90, 0.48),  // 9: Mid-right layer groove indentation
+        makePt( hw * 1.00, 0.22),  // 10: Lower-right mortar bulge
+        makePt( hw * 0.78, 0.00)   // 11: Bottom-right contact
+      ];
+    }
+
+    function startNewBeadStrip(colorHex) {
+      const mat = new THREE.MeshStandardMaterial({
+        map: concreteTextures.map,
+        bumpMap: concreteTextures.bumpMap,
+        bumpScale: 0.007,
+        color: colorHex.clone(),
+        roughness: 0.82,
+        metalness: 0.04,
+        side: THREE.DoubleSide
+      });
+
+      const geo = new THREE.BufferGeometry();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      beadGroup.add(mesh);
+
+      activeBeadStrip = {
+        mesh,
+        points: [],
+        yaws: [],
+        widths: [],
+        heights: [],
+        lastColor: colorHex.clone()
+      };
+    }
+
+    function appendBeadPoint(pos, yaw, width, height, colorObj) {
+      if (!SIM.valves.mortar) {
+        activeBeadStrip = null;
+        return;
+      }
+
+      // Start a new material batch if pigment color shifted noticeably (THREE.Color lacks .distanceTo in r128)
+      const colorDist = activeBeadStrip
+        ? Math.hypot(
+            activeBeadStrip.lastColor.r - colorObj.r,
+            activeBeadStrip.lastColor.g - colorObj.g,
+            activeBeadStrip.lastColor.b - colorObj.b
+          )
+        : 0;
+
+      if (!activeBeadStrip || colorDist > 0.04) {
+        startNewBeadStrip(colorObj);
+      }
+
+      const strip = activeBeadStrip;
+      const pts = strip.points;
+
+      if (pts.length > 0) {
+        const lastPt = pts[pts.length - 1];
+        const dist = lastPt.distanceTo(pos);
+        if (dist < 0.0015) return; // Minimum sampling resolution (1.5mm) for dense CNC chords
+        if (dist > 0.08) {
+          // Discontinuity -> start fresh strip
+          startNewBeadStrip(colorObj);
+        }
+      }
+
+      activeBeadStrip.points.push(pos.clone());
+      activeBeadStrip.yaws.push(yaw);
+      activeBeadStrip.widths.push(width);
+      activeBeadStrip.heights.push(height);
+
+      rebuildBeadGeometry(activeBeadStrip);
+    }
+
+    function rebuildBeadGeometry(strip) {
+      const n = strip.points.length;
+      if (n < 2) return;
+
+      const ringSize = 12;
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+
+      let arcLen = 0;
+      for (let i = 0; i < n; i++) {
+        if (i > 0) arcLen += strip.points[i].distanceTo(strip.points[i - 1]);
+        const ring = createBeadCrossSection(
+          strip.points[i],
+          strip.yaws[i],
+          strip.widths[i],
+          strip.heights[i]
+        );
+
+        for (let j = 0; j < ringSize; j++) {
+          positions.push(ring[j].x, ring[j].y, ring[j].z);
+          uvs.push(arcLen * 10.0, j / (ringSize - 1));
+        }
+      }
+
+      // Stitch outer shell quads with outward-facing winding
+      for (let i = 0; i < n - 1; i++) {
+        const rowA = i * ringSize;
+        const rowB = (i + 1) * ringSize;
+        for (let j = 0; j < ringSize; j++) {
+          const jNext = (j + 1) % ringSize;
+          const a = rowA + j;
+          const b = rowA + jNext;
+          const c = rowB + jNext;
+          const d = rowB + j;
+          indices.push(a, b, c);
+          indices.push(a, c, d);
+        }
+      }
+
+      // Cap start and end cross-section faces cleanly using triangle fan
+      for (let j = 1; j < ringSize - 1; j++) {
+        indices.push(0, j + 1, j);
+      }
+      const lastOff = (n - 1) * ringSize;
+      for (let j = 1; j < ringSize - 1; j++) {
+        indices.push(lastOff, lastOff + j, lastOff + j + 1);
+      }
+
+      strip.mesh.geometry.dispose();
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      strip.mesh.geometry = geo;
+    }
+
+    // ============================================================================
+    // 10. MATERIAL COLOR MIXING & AUTOMATED END-OF-PRINT PURGE CYCLE
+    // ============================================================================
+    function computeMixedConcreteColor() {
+      const base = new THREE.Color(0x9aa0a6); // Portland Cement Grey
+      const pigments = [];
+      if (SIM.valves.red) pigments.push(new THREE.Color(0xd93829));
+      if (SIM.valves.yellow) pigments.push(new THREE.Color(0xeab308));
+      if (SIM.valves.blue) pigments.push(new THREE.Color(0x2563eb));
+
+      if (pigments.length === 0) return base;
+
+      const tint = new THREE.Color(0, 0, 0);
+      pigments.forEach((c) => tint.add(c));
+      tint.multiplyScalar(1 / pigments.length);
+
+      return base.lerp(tint, 0.62);
+    }
+
+    function getMixDisplayName() {
+      if (SIM.valves.water) return 'WASH WATER FLUSH';
+      const active = [];
+      if (SIM.valves.red) active.push('RED');
+      if (SIM.valves.yellow) active.push('YLW');
+      if (SIM.valves.blue) active.push('BLU');
+      if (active.length === 0) return 'PORTLAND GREY';
+      return 'MIX: ' + active.join('+');
+    }
+
+    function triggerPurgeCycle() {
+      if (SIM.purgeMode) return;
+      SIM.purgeMode = true;
+      SIM.purgePhase = 1;
+      SIM.purgeTimer = 0;
+      SIM.purgeStartPos.copy(SIM.tcpPos);
+      SIM.isPlaying = true;
+      activeBeadStrip = null;
+      updatePlayPauseUI();
+      showToast('Initiating Automated Nozzle Purge & Flush Cycle...');
+    }
+
+    function stepPurgeCycle(dt) {
+      SIM.purgeTimer += dt;
+      const panTarget = new THREE.Vector3(
+        ROBOT_DIMS.panCenter.x,
+        ROBOT_DIMS.panCenter.y + 0.08,
+        ROBOT_DIMS.panCenter.z
+      );
+
+      if (SIM.purgePhase === 1) {
+        // Phase 1: Retract Z and traverse TCP above circular waste catch pan (1.8s)
+        SIM.machineState = 'RETRACTING TO PAN';
+        SIM.augerRPM = 0;
+        SIM.currentSpeedMMs = 120;
+        const dur = 1.8;
+        const t = Math.min(1, SIM.purgeTimer / dur);
+        const smoothT = t * t * (3 - 2 * t);
+
+        const liftArc = Math.sin(t * Math.PI) * 0.16;
+        SIM.tcpPos.lerpVectors(SIM.purgeStartPos, panTarget, smoothT);
+        SIM.tcpPos.y += liftArc;
+
+        if (t >= 1) {
+          SIM.purgePhase = 2;
+          SIM.purgeTimer = 0;
+        }
+      } else if (SIM.purgePhase === 2) {
+        // Phase 2: Run auger forward (+42 RPM) to purge residual concrete into waste pan (2.2s)
+        SIM.machineState = 'PURGING CONCRETE';
+        SIM.tcpPos.copy(panTarget);
+        SIM.currentSpeedMMs = 0;
+        SIM.augerRPM = 42;
+        SIM.valves.mortar = true;
+        SIM.valves.water = false;
+        syncValveUI();
+
+        const dur = 2.2;
+        const t = Math.min(1, SIM.purgeTimer / dur);
+        SIM.chamberFill = THREE.MathUtils.lerp(0.85, 0.25, t);
+
+        // Grow concrete purge mound in pan
+        SIM.purgeHeightInPan = Math.min(0.055, SIM.purgeHeightInPan + dt * 0.012);
+        purgeMoundMesh.scale.set(
+          0.5 + SIM.purgeHeightInPan * 11,
+          SIM.purgeHeightInPan * 14,
+          0.5 + SIM.purgeHeightInPan * 11
+        );
+        purgeMoundMesh.material.color.copy(SIM.slurryColor);
+
+        nozzleExitStream.visible = true;
+        nozzleExitStream.scale.set(0.75, 3.2, 0.75);
+        nozzleExitStream.position.y = -0.075;
+        nozzleExitStream.material.color.copy(SIM.slurryColor);
+
+        if (t >= 1) {
+          SIM.purgePhase = 3;
+          SIM.purgeTimer = 0;
+        }
+      } else if (SIM.purgePhase === 3) {
+        // Phase 3: Open purple flushing-water valve, reverse auger (-26 RPM), fill chamber with wash water (2.4s)
+        SIM.machineState = 'WATER BACK-FLUSH';
+        SIM.augerRPM = -26;
+        SIM.valves.mortar = false;
+        SIM.valves.water = true;
+        syncValveUI();
+
+        nozzleExitStream.visible = false;
+        const dur = 2.4;
+        const t = Math.min(1, SIM.purgeTimer / dur);
+        SIM.chamberFill = THREE.MathUtils.lerp(0.25, 0.92, t);
+
+        if (t >= 1) {
+          SIM.purgePhase = 4;
+          SIM.purgeTimer = 0;
+        }
+      } else if (SIM.purgePhase === 4) {
+        // Phase 4: Run auger forward (+45 RPM) to discharge wash water into catch basin (2.2s)
+        SIM.machineState = 'DISCHARGING WASH';
+        SIM.augerRPM = 45;
+        const dur = 2.2;
+        const t = Math.min(1, SIM.purgeTimer / dur);
+        SIM.chamberFill = THREE.MathUtils.lerp(0.92, 0.15, t);
+
+        // Fill translucent blue/grey wash water pool in pan
+        SIM.washWaterLevelInPan = Math.min(0.032, SIM.washWaterLevelInPan + dt * 0.012);
+        washPoolMesh.position.y = 0.068 + SIM.washWaterLevelInPan * 0.5;
+        washPoolMesh.scale.y = SIM.washWaterLevelInPan * 200;
+        washPoolMesh.material.opacity = 0.68;
+
+        nozzleExitStream.visible = true;
+        nozzleExitStream.scale.set(0.55, 3.5, 0.55);
+        nozzleExitStream.material.color.setHex(0x60a5fa);
+
+        if (t >= 1) {
+          SIM.purgePhase = 5;
+          SIM.purgeTimer = 0;
+          SIM.valves.water = false;
+          SIM.valves.mortar = true;
+          syncValveUI();
+          nozzleExitStream.visible = false;
+          SIM.augerRPM = 0;
+          SIM.machineState = 'PURGE COMPLETE';
+          SIM.purgeMode = false;
+          SIM.isPlaying = false;
+          updatePlayPauseUI();
+          showToast('Purge & Wash Cycle Complete — Chamber Clean');
+        }
+      }
+    }
+
+    // ============================================================================
+    // 11. 2D TOOLPATH MINI-MAP RENDERER
+    // ============================================================================
+    const minimapCanvas = document.getElementById('minimap-canvas');
+    const mmCtx = minimapCanvas.getContext('2d');
+
+    function renderMiniMap() {
+      const rect = minimapCanvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(10, Math.floor(rect.width * dpr));
+      const h = Math.max(10, Math.floor(rect.height * dpr));
+
+      if (minimapCanvas.width !== w || minimapCanvas.height !== h) {
+        minimapCanvas.width = w;
+        minimapCanvas.height = h;
+      }
+
+      mmCtx.save();
+      mmCtx.clearRect(0, 0, w, h);
+
+      // Subtle CAD grid background
+      mmCtx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
+      mmCtx.lineWidth = 1;
+      const step = 18 * dpr;
+      for (let gx = 0; gx < w; gx += step) {
+        mmCtx.beginPath(); mmCtx.moveTo(gx, 0); mmCtx.lineTo(gx, h); mmCtx.stroke();
+      }
+      for (let gy = 0; gy < h; gy += step) {
+        mmCtx.beginPath(); mmCtx.moveTo(0, gy); mmCtx.lineTo(w, gy); mmCtx.stroke();
+      }
+
+      if (SIM.segments.length === 0) {
+        mmCtx.restore();
+        return;
+      }
+
+      // Compute bounding box of toolpath in world XZ
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      SIM.segments.forEach((s) => {
+        minX = Math.min(minX, s.start.x, s.end.x);
+        maxX = Math.max(maxX, s.start.x, s.end.x);
+        minZ = Math.min(minZ, s.start.z, s.end.z);
+        maxZ = Math.max(maxZ, s.start.z, s.end.z);
+      });
+
+      const pad = 16 * dpr;
+      const spanX = Math.max(maxX - minX, 0.1);
+      const spanZ = Math.max(maxZ - minZ, 0.1);
+      const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanZ);
+      const offX = (w - spanX * scale) * 0.5;
+      const offY = (h - spanZ * scale) * 0.5;
+
+      const toScreen = (wx, wz) => ({
+        x: offX + (wx - minX) * scale,
+        y: offY + (wz - minZ) * scale
+      });
+
+      // 1. Remaining Toolpath (Muted Slate)
+      mmCtx.lineWidth = 2.2 * dpr;
+      mmCtx.lineCap = 'round';
+      for (let i = SIM.currentSegIdx; i < SIM.segments.length; i++) {
+        const s = SIM.segments[i];
+        const p0 = i === SIM.currentSegIdx ? toScreen(SIM.tcpPos.x, SIM.tcpPos.z) : toScreen(s.start.x, s.start.z);
+        const p1 = toScreen(s.end.x, s.end.z);
+        mmCtx.strokeStyle = s.extrude ? 'rgba(148, 163, 184, 0.35)' : 'rgba(249, 115, 22, 0.25)';
+        mmCtx.beginPath();
+        mmCtx.moveTo(p0.x, p0.y);
+        mmCtx.lineTo(p1.x, p1.y);
+        mmCtx.stroke();
+      }
+
+      // 2. Completed Toolpath (Bright Cyan / Emerald)
+      mmCtx.lineWidth = 2.6 * dpr;
+      for (let i = 0; i <= Math.min(SIM.currentSegIdx, SIM.segments.length - 1); i++) {
+        const s = SIM.segments[i];
+        const p0 = toScreen(s.start.x, s.start.z);
+        const p1 = i === SIM.currentSegIdx ? toScreen(SIM.tcpPos.x, SIM.tcpPos.z) : toScreen(s.end.x, s.end.z);
+        mmCtx.strokeStyle = s.extrude ? '#38bdf8' : 'rgba(251, 146, 60, 0.55)';
+        mmCtx.beginPath();
+        mmCtx.moveTo(p0.x, p0.y);
+        mmCtx.lineTo(p1.x, p1.y);
+        mmCtx.stroke();
+      }
+
+      // 3. Live TCP & Nozzle Tangent Heading Arrow
+      const tcp2D = toScreen(SIM.tcpPos.x, SIM.tcpPos.z);
+      const arrowLen = 11 * dpr;
+      const hx = tcp2D.x + Math.cos(SIM.nozzleYaw) * arrowLen;
+      const hy = tcp2D.y - Math.sin(SIM.nozzleYaw) * arrowLen;
+
+      mmCtx.strokeStyle = '#f97316';
+      mmCtx.lineWidth = 2 * dpr;
+      mmCtx.beginPath();
+      mmCtx.moveTo(tcp2D.x, tcp2D.y);
+      mmCtx.lineTo(hx, hy);
+      mmCtx.stroke();
+
+      mmCtx.fillStyle = '#f97316';
+      mmCtx.beginPath();
+      mmCtx.arc(tcp2D.x, tcp2D.y, 4 * dpr, 0, Math.PI * 2);
+      mmCtx.fill();
+
+      mmCtx.strokeStyle = '#ffffff';
+      mmCtx.lineWidth = 1.2 * dpr;
+      mmCtx.stroke();
+
+      mmCtx.restore();
+    }
+
+    // ============================================================================
+    // 12. MAIN SIMULATION LOOP & MULTI-VIEWPORT SCISSOR RENDERING
+    // ============================================================================
+    function loadToolpathFromGCode(gcodeString, labelName) {
+      SIM.rawGCodeText = gcodeString;
+      const parsed = parseGCode(gcodeString);
+      SIM.segments = parsed.segments;
+      SIM.totalPrintLength = parsed.totalDist;
+      SIM.completedLength = 0;
+      SIM.currentSegIdx = 0;
+      SIM.segProgress = 0;
+      SIM.elapsedTime = 0;
+      SIM.purgeMode = false;
+      SIM.purgePhase = 0;
+      SIM.purgeHeightInPan = 0.015;
+      SIM.washWaterLevelInPan = 0.004;
+      purgeMoundMesh.scale.set(0.5, 0.12, 0.5);
+      washPoolMesh.material.opacity = 0.0;
+
+      clearPrintedBeads();
+      buildToolpathPreview(SIM.segments);
+
+      if (SIM.segments.length > 0) {
+        SIM.tcpPos.copy(SIM.segments[0].start);
+        SIM.nozzleYaw = SIM.segments[0].yaw;
+      }
+
+      document.getElementById('gcode-viewer-content').textContent = gcodeString;
+      document.getElementById('gcode-stats-summary').textContent =
+        `${SIM.segments.length} motion segments • Total length: ${SIM.totalPrintLength.toFixed(2)} m`;
+
+      if (labelName) {
+        showToast(`Loaded: ${labelName}`);
+      }
+    }
+
+    function stepSimulation(dt) {
+      const scaledDt = dt * SIM.playbackSpeed;
+
+      // Smoothly blend active slurry color
+      SIM.targetSlurryColor.copy(computeMixedConcreteColor());
+      SIM.slurryColor.lerp(SIM.targetSlurryColor, Math.min(1, dt * 5.0));
+
+      if (SIM.isPlaying) {
+        SIM.elapsedTime += scaledDt;
+
+        if (SIM.purgeMode) {
+          stepPurgeCycle(scaledDt);
+        } else if (SIM.currentSegIdx < SIM.segments.length) {
+          const seg = SIM.segments[SIM.currentSegIdx];
+          const stepDist = seg.speedMS * scaledDt;
+          const remainingSegDist = seg.length * (1 - SIM.segProgress);
+
+          if (stepDist >= remainingSegDist) {
+            SIM.tcpPos.copy(seg.end);
+            SIM.completedLength += remainingSegDist;
+            SIM.currentSegIdx++;
+            SIM.segProgress = 0;
+
+            if (!seg.extrude) {
+              activeBeadStrip = null;
+            }
+          } else {
+            SIM.segProgress += stepDist / seg.length;
+            SIM.tcpPos.lerpVectors(seg.start, seg.end, SIM.segProgress);
+            SIM.completedLength += stepDist;
+          }
+
+          // Smooth shortest-path angular interpolation for Z-axis swivel trowel nozzle
+          let diffYaw = seg.yaw - SIM.nozzleYaw;
+          while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+          while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+          SIM.nozzleYaw += diffYaw * Math.min(1, scaledDt * 18.0);
+          while (SIM.nozzleYaw > Math.PI) SIM.nozzleYaw -= Math.PI * 2;
+          while (SIM.nozzleYaw < -Math.PI) SIM.nozzleYaw += Math.PI * 2;
+
+          SIM.currentSpeedMMs = seg.feedMMs * SIM.playbackSpeed;
+
+          // Determine Machine State & Auger RPM
+          const isTurning = Math.abs(diffYaw) > 0.14;
+          if (seg.extrude && SIM.valves.mortar) {
+            SIM.machineState = isTurning ? 'HAIRPIN TURN' : 'LINEAR EXTRUSION';
+            SIM.augerRPM = Math.round(38 * SIM.flowRate * Math.sqrt(SIM.playbackSpeed));
+            SIM.chamberFill = THREE.MathUtils.lerp(SIM.chamberFill, 0.85, dt * 3);
+
+            const beadWidth = 0.044 * Math.sqrt(SIM.flowRate);
+            const beadHeight = 0.019 * Math.sqrt(SIM.flowRate);
+            appendBeadPoint(SIM.tcpPos, SIM.nozzleYaw, beadWidth, beadHeight, SIM.slurryColor);
+
+            nozzleExitStream.visible = true;
+            nozzleExitStream.scale.set(1, 1, Math.sqrt(SIM.flowRate));
+            nozzleExitStream.position.y = -0.06;
+            nozzleExitStream.material.color.copy(SIM.slurryColor);
+          } else {
+            SIM.machineState = seg.extrude ? 'MORTAR VALVE CLOSED' : 'RAPID TRAVEL';
+            SIM.augerRPM = 0;
+            nozzleExitStream.visible = false;
+            activeBeadStrip = null;
+          }
+
+          // Check if toolpath completed
+          if (SIM.currentSegIdx >= SIM.segments.length) {
+            SIM.completedLength = SIM.totalPrintLength;
+            nozzleExitStream.visible = false;
+            if (document.getElementById('chk-auto-purge').checked) {
+              triggerPurgeCycle();
+            } else {
+              SIM.machineState = 'PRINT COMPLETE';
+              SIM.augerRPM = 0;
+              SIM.isPlaying = false;
+              updatePlayPauseUI();
+              showToast('3D Concrete Print Complete');
+            }
+          }
+        }
+      } else {
+        SIM.currentSpeedMMs = 0;
+        SIM.augerRPM = 0;
+        nozzleExitStream.visible = false;
+      }
+
+      // Rotate Internal Helical Auger Screw based on RPM
+      const radPerSec = (SIM.augerRPM * 2 * Math.PI) / 60;
+      SIM.augerAngle += radPerSec * dt;
+      augerGroup.rotation.y = SIM.augerAngle;
+
+      // Update Slurry Shader Uniforms & Fill Level
+      slurryMesh.scale.y = Math.max(0.05, SIM.chamberFill);
+      slurryMesh.position.y = barrelCenterY - (barrelHeight - 0.01) * (1 - SIM.chamberFill) * 0.5;
+      slurryMaterial.uniforms.uTime.value = SIM.elapsedTime;
+      slurryMaterial.uniforms.uAugerPhase.value = SIM.augerAngle;
+      slurryMaterial.uniforms.uBaseColor.value.copy(SIM.slurryColor);
+      slurryMaterial.uniforms.uRedActive.value = SIM.valves.red ? 1.0 : 0.0;
+      slurryMaterial.uniforms.uYellowActive.value = SIM.valves.yellow ? 1.0 : 0.0;
+      slurryMaterial.uniforms.uBlueActive.value = SIM.valves.blue ? 1.0 : 0.0;
+      slurryMaterial.uniforms.uWaterActive.value = SIM.valves.water ? 1.0 : 0.0;
+
+      // Update Flexible Hose Flow Shaders
+      const isExtrudingNow = SIM.isPlaying && (SIM.augerRPM > 0);
+      dynamicHoses.forEach((h) => {
+        h.mat.uniforms.uTime.value = SIM.elapsedTime;
+        if (h.name === 'mortar') {
+          h.mat.uniforms.uActive.value = (SIM.valves.mortar && isExtrudingNow) ? 1.0 : 0.0;
+        } else if (h.name === 'water') {
+          h.mat.uniforms.uActive.value = SIM.valves.water ? 1.0 : 0.0;
+        } else {
+          h.mat.uniforms.uActive.value = (SIM.valves[h.name] && isExtrudingNow) ? 1.0 : 0.0;
+        }
+      });
+
+      // Solve 6-Axis Analytical Inverse Kinematics & Update Catenary Hoses
+      solveAnalyticalIK(SIM.tcpPos, SIM.nozzleYaw);
+      updateDynamicHoses();
+    }
+
+    function updateCameras() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      mainCamera.aspect = w / h;
+      mainCamera.updateProjectionMatrix();
+
+      // Main Camera Positioning based on Preset
+      if (SIM.cameraPreset === 'iso') {
+        const { radius, theta, phi } = SIM.camSpherical;
+        mainCamera.position.set(
+          SIM.camTarget.x + radius * Math.sin(phi) * Math.sin(theta),
+          SIM.camTarget.y + radius * Math.cos(phi),
+          SIM.camTarget.z + radius * Math.sin(phi) * Math.cos(theta)
+        );
+        mainCamera.lookAt(SIM.camTarget);
+      } else if (SIM.cameraPreset === 'nozzle') {
+        const backX = -Math.cos(SIM.nozzleYaw) * 0.48;
+        const backZ = Math.sin(SIM.nozzleYaw) * 0.48;
+        mainCamera.position.lerp(
+          new THREE.Vector3(SIM.tcpPos.x + backX + 0.18, SIM.tcpPos.y + 0.24, SIM.tcpPos.z + backZ + 0.28),
+          0.14
+        );
+        mainCamera.lookAt(SIM.tcpPos.x, SIM.tcpPos.y + 0.04, SIM.tcpPos.z);
+      } else if (SIM.cameraPreset === 'chamber') {
+        mainCamera.position.lerp(
+          new THREE.Vector3(SIM.tcpPos.x + 0.34, SIM.tcpPos.y + 0.28, SIM.tcpPos.z + 0.34),
+          0.14
+        );
+        mainCamera.lookAt(SIM.tcpPos.x, SIM.tcpPos.y + 0.24, SIM.tcpPos.z);
+      } else if (SIM.cameraPreset === 'top') {
+        mainCamera.position.lerp(new THREE.Vector3(0.88, 2.55, 0.08), 0.14);
+        mainCamera.lookAt(0.88, 0.14, 0.08);
+      }
+
+      // PiP Camera 1: Tight Side Macro of Translucent Mixing Chamber
+      const chamberWorldCenter = new THREE.Vector3(SIM.tcpPos.x, SIM.tcpPos.y + 0.24, SIM.tcpPos.z);
+      chamberCamera.position.set(
+        chamberWorldCenter.x + 0.26,
+        chamberWorldCenter.y + 0.02,
+        chamberWorldCenter.z + 0.26
+      );
+      chamberCamera.lookAt(chamberWorldCenter);
+
+      // PiP Camera 2: Angled Macro View of Nozzle Exit & Bead Deposition
+      nozzleCamera.position.set(
+        SIM.tcpPos.x + 0.18,
+        SIM.tcpPos.y + 0.11,
+        SIM.tcpPos.z + 0.21
+      );
+      nozzleCamera.lookAt(SIM.tcpPos.x, SIM.tcpPos.y + 0.005, SIM.tcpPos.z);
+    }
+
+    function renderAllViewports() {
+      const fullW = window.innerWidth;
+      const fullH = window.innerHeight;
+
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, fullW, fullH);
+      renderer.render(scene, mainCamera);
+
+      // Render Secondary PiP Viewports using WebGL Scissor Test
+      renderer.setScissorTest(true);
+
+      const renderPiPElement = (elementId, cam) => {
+        const el = document.getElementById(elementId);
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        // Convert DOM top-left coordinates to WebGL bottom-left coordinates
+        const left = Math.floor(rect.left);
+        const bottom = Math.floor(fullH - rect.bottom);
+        const width = Math.floor(rect.width);
+        const height = Math.floor(rect.height);
+
+        cam.aspect = width / height;
+        cam.updateProjectionMatrix();
+
+        renderer.setViewport(left, bottom, width, height);
+        renderer.setScissor(left, bottom, width, height);
+        renderer.render(scene, cam);
+      };
+
+      renderPiPElement('pip-chamber-box', chamberCamera);
+      renderPiPElement('pip-nozzle-box', nozzleCamera);
+
+      renderer.setScissorTest(false);
+    }
+
+    function updateTelemetryHUD() {
+      SIM.nozzleYawDeg = THREE.MathUtils.radToDeg(SIM.nozzleYaw);
+      const signStr = SIM.nozzleYawDeg >= 0 ? '+' : '';
+
+      document.getElementById('tel-time').textContent = `${SIM.elapsedTime.toFixed(1)} s`;
+      document.getElementById('tel-angle').textContent = `${signStr}${SIM.nozzleYawDeg.toFixed(1)}°`;
+      document.getElementById('tel-speed').textContent = `${Math.round(SIM.currentSpeedMMs)} mm/s`;
+
+      const rpmEl = document.getElementById('tel-rpm');
+      rpmEl.textContent = `${SIM.augerRPM > 0 ? '+' : ''}${SIM.augerRPM} RPM`;
+
+      const stateEl = document.getElementById('tel-state');
+      stateEl.textContent = SIM.machineState;
+
+      // Update PiP Overlays
+      const dirLabel = SIM.augerRPM > 0
+        ? `CW +${SIM.augerRPM} RPM`
+        : (SIM.augerRPM < 0 ? `CCW ${SIM.augerRPM} RPM` : 'STOP 0 RPM');
+      document.getElementById('pip-auger-dir').textContent = dirLabel;
+      document.getElementById('pip-mix-label').textContent = getMixDisplayName();
+      document.getElementById('pip-chamber-fill').textContent = `${Math.round(SIM.chamberFill * 100)}%`;
+
+      document.getElementById('pip-nozzle-yaw').textContent = `YAW ${signStr}${SIM.nozzleYawDeg.toFixed(1)}°`;
+      const layerHeightMM = Math.max(0, (SIM.tcpPos.y - ROBOT_DIMS.bedCenter.y) * 1000);
+      document.getElementById('pip-layer-readout').textContent = `Z: ${layerHeightMM.toFixed(1)} mm`;
+
+      // Update Mini-Map Distance & Percentage
+      const pct = SIM.totalPrintLength > 0
+        ? Math.min(100, Math.round((SIM.completedLength / SIM.totalPrintLength) * 100))
+        : 0;
+      document.getElementById('minimap-progress-pct').textContent = `${pct}%`;
+      document.getElementById('minimap-distance').textContent =
+        `${SIM.completedLength.toFixed(2)} / ${SIM.totalPrintLength.toFixed(2)} m`;
+    }
+
+    // ============================================================================
+    // 13. UI INTERACTIVITY, CAMERA ORBIT CONTROLS & FILE UPLOAD HANDLERS
+    // ============================================================================
+    let toastTimeout = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast-banner');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        el.style.opacity = '0';
+      }, 2800);
+    }
+
+    function updatePlayPauseUI() {
+      document.getElementById('play-icon').textContent = SIM.isPlaying ? '❚❚' : '▶';
+      document.getElementById('play-label').textContent = SIM.isPlaying ? 'PAUSE' : 'PLAY';
+    }
+
+    function syncValveUI() {
+      // Mortar
+      const mOn = SIM.valves.mortar;
+      document.getElementById('led-mortar').className = mOn
+        ? 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]'
+        : 'w-2.5 h-2.5 rounded-full bg-slate-600';
+      document.getElementById('state-mortar').textContent = mOn ? 'OPEN' : 'CLOSED';
+      document.getElementById('state-mortar').className = mOn
+        ? 'text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+        : 'text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700';
+
+      // Pigments
+      ['red', 'yellow', 'blue'].forEach((c) => {
+        const active = SIM.valves[c];
+        const colorMap = { red: 'bg-red-400 shadow-[0_0_8px_#f87171]', yellow: 'bg-amber-400 shadow-[0_0_8px_#fbbf24]', blue: 'bg-blue-400 shadow-[0_0_8px_#60a5fa]' };
+        document.getElementById(`led-${c}`).className = active ? `w-2 h-2 rounded-full ${colorMap[c]}` : 'w-2 h-2 rounded-full bg-slate-600';
+        document.getElementById(`state-${c}`).textContent = active ? 'OPEN' : 'OFF';
+        document.getElementById(`state-${c}`).className = active ? 'text-[9px] font-mono-tech text-white font-bold' : 'text-[9px] font-mono-tech text-slate-400';
+      });
+
+      // Flushing Water
+      const wOn = SIM.valves.water;
+      document.getElementById('led-water').className = wOn
+        ? 'w-2.5 h-2.5 rounded-full bg-purple-400 shadow-[0_0_8px_#c084fc]'
+        : 'w-2.5 h-2.5 rounded-full bg-slate-600';
+      document.getElementById('state-water').textContent = wOn ? 'OPEN' : 'CLOSED';
+      document.getElementById('state-water').className = wOn
+        ? 'text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-300 border border-purple-500/40'
+        : 'text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700';
+
+      // Active Swatch
+      const swatchColor = wOn ? new THREE.Color(0x60a5fa) : computeMixedConcreteColor();
+      document.getElementById('swatch-active-mix').style.backgroundColor = `#${swatchColor.getHexString()}`;
+    }
+
+    // Bind Valve Buttons
+    document.getElementById('toggle-mortar').addEventListener('click', () => {
+      SIM.valves.mortar = !SIM.valves.mortar;
+      if (SIM.valves.mortar) SIM.valves.water = false;
+      syncValveUI();
+    });
+
+    ['red', 'yellow', 'blue'].forEach((c) => {
+      document.getElementById(`toggle-pigment-${c}`).addEventListener('click', () => {
+        SIM.valves[c] = !SIM.valves[c];
+        syncValveUI();
+      });
+    });
+
+    document.getElementById('toggle-water').addEventListener('click', () => {
+      SIM.valves.water = !SIM.valves.water;
+      if (SIM.valves.water) SIM.valves.mortar = false;
+      syncValveUI();
+    });
+
+    // Purge Cycle Button
+    document.getElementById('btn-purge-cycle').addEventListener('click', () => {
+      triggerPurgeCycle();
+    });
+
+    // Transport Controls
+    document.getElementById('btn-play-pause').addEventListener('click', () => {
+      if (SIM.currentSegIdx >= SIM.segments.length && !SIM.purgeMode) {
+        // Restart from beginning if finished
+        loadToolpathFromGCode(SIM.rawGCodeText);
+      }
+      SIM.isPlaying = !SIM.isPlaying;
+      updatePlayPauseUI();
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      loadToolpathFromGCode(SIM.rawGCodeText, 'Toolpath Reset');
+      SIM.isPlaying = true;
+      updatePlayPauseUI();
+    });
+
+    // Speed & Flow Sliders
+    document.getElementById('slider-speed').addEventListener('input', (e) => {
+      SIM.playbackSpeed = parseFloat(e.target.value);
+      document.getElementById('label-speed').textContent = `${SIM.playbackSpeed.toFixed(1)}x`;
+    });
+
+    document.getElementById('slider-flow').addEventListener('input', (e) => {
+      SIM.flowRate = parseFloat(e.target.value);
+      document.getElementById('label-flow').textContent = `${Math.round(SIM.flowRate * 100)}%`;
+    });
+
+    // Preset Selector
+    document.getElementById('preset-select').addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (val !== 'custom') {
+        const gcode = generatePresetGCode(val);
+        loadToolpathFromGCode(gcode, e.target.options[e.target.selectedIndex].text);
+        SIM.isPlaying = true;
+        updatePlayPauseUI();
+      }
+    });
+
+    // Camera Presets
+    document.querySelectorAll('.cam-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SIM.cameraPreset = btn.dataset.cam;
+        document.querySelectorAll('.cam-btn').forEach((b) => {
+          b.className = b === btn
+            ? 'cam-btn px-2 py-1 rounded-md bg-slate-700 text-white transition cursor-pointer'
+            : 'cam-btn px-2 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer';
+        });
+      });
+    });
+
+    // Fullscreen Button
+    document.getElementById('btn-fullscreen').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    // G-Code Inspector Modal
+    const gcodeModal = document.getElementById('gcode-modal');
+    document.getElementById('btn-inspect-gcode').addEventListener('click', () => {
+      gcodeModal.classList.remove('hidden');
+      gcodeModal.classList.add('flex');
+    });
+    document.getElementById('btn-close-gcode').addEventListener('click', () => {
+      gcodeModal.classList.add('hidden');
+      gcodeModal.classList.remove('flex');
+    });
+    document.getElementById('btn-download-gcode').addEventListener('click', () => {
+      const blob = new Blob([SIM.rawGCodeText], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ConcreteGantry_X4000_Toolpath.gcode';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // Custom .gcode / .nc File Upload & Drag-and-Drop
+    function handleUploadedFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const content = ev.target.result;
+        const selectEl = document.getElementById('preset-select');
+        const customOpt = selectEl.querySelector('option[value="custom"]');
+        customOpt.disabled = false;
+        customOpt.textContent = `04. Custom: ${file.name}`;
+        selectEl.value = 'custom';
+        document.getElementById('gcode-filename-label').textContent = file.name;
+
+        loadToolpathFromGCode(content, file.name);
+        SIM.isPlaying = true;
+        updatePlayPauseUI();
+      };
+      reader.readAsText(file);
+    }
+
+    document.getElementById('gcode-file-input').addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleUploadedFile(e.target.files[0]);
+      }
+    });
+
+    const dropOverlay = document.getElementById('drop-overlay');
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.remove('hidden');
+      dropOverlay.classList.add('flex');
+    });
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) {
+        dropOverlay.classList.add('hidden');
+        dropOverlay.classList.remove('flex');
+      }
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.add('hidden');
+      dropOverlay.classList.remove('flex');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleUploadedFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    // Interactive Orbit & Zoom Camera Controls on Main Canvas
+    canvas.addEventListener('mousedown', (e) => {
+      if (SIM.cameraPreset !== 'iso') {
+        SIM.cameraPreset = 'iso';
+        document.querySelectorAll('.cam-btn').forEach((b) => {
+          b.className = b.dataset.cam === 'iso'
+            ? 'cam-btn px-2 py-1 rounded-md bg-slate-700 text-white transition cursor-pointer'
+            : 'cam-btn px-2 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer';
+        });
+      }
+      SIM.isDragging = true;
+      SIM.isPanning = (e.button === 2 || e.shiftKey);
+      SIM.prevMouse = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!SIM.isDragging) return;
+      const dx = e.clientX - SIM.prevMouse.x;
+      const dy = e.clientY - SIM.prevMouse.y;
+      SIM.prevMouse = { x: e.clientX, y: e.clientY };
+
+      if (SIM.isPanning) {
+        SIM.camTarget.x -= dx * 0.002;
+        SIM.camTarget.y += dy * 0.002;
+      } else {
+        SIM.camSpherical.theta -= dx * 0.0065;
+        SIM.camSpherical.phi = THREE.MathUtils.clamp(
+          SIM.camSpherical.phi - dy * 0.0065,
+          0.18,
+          Math.PI * 0.48
+        );
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      SIM.isDragging = false;
+    });
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      SIM.camSpherical.radius = THREE.MathUtils.clamp(
+        SIM.camSpherical.radius + e.deltaY * 0.0018,
+        0.75,
+        6.5
+      );
+    }, { passive: false });
+
+    // Touch Support for Mobile/Tablet Orbit
+    let lastTouchDist = 0;
+    canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        SIM.isDragging = true;
+        SIM.prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      } else if (e.touches.length === 2) {
+        lastTouchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1 && SIM.isDragging) {
+        const dx = e.touches[0].clientX - SIM.prevMouse.x;
+        const dy = e.touches[0].clientY - SIM.prevMouse.y;
+        SIM.prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        SIM.camSpherical.theta -= dx * 0.007;
+        SIM.camSpherical.phi = THREE.MathUtils.clamp(SIM.camSpherical.phi - dy * 0.007, 0.2, Math.PI * 0.48);
+      } else if (e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        SIM.camSpherical.radius = THREE.MathUtils.clamp(
+          SIM.camSpherical.radius - (dist - lastTouchDist) * 0.005,
+          0.75,
+          6.5
+        );
+        lastTouchDist = dist;
+      }
+    }, { passive: true });
+
+    canvas.addEventListener('touchend', () => {
+      SIM.isDragging = false;
+    });
+
+    // Resize Handler
+    window.addEventListener('resize', () => {
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ============================================================================
+    // 14. INITIALIZATION & MAIN ANIMATION LOOP
+    // ============================================================================
+    let lastFrameTime = performance.now();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
+      stepSimulation(dt);
+      updateCameras();
+      renderAllViewports();
+      renderMiniMap();
+      updateTelemetryHUD();
+    }
+
+    window.onload = function () {
+      syncValveUI();
+      const defaultGCode = generatePresetGCode('serpentine');
+      loadToolpathFromGCode(defaultGCode, 'ConcreteGantry X-4000 Ready');
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
